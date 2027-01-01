@@ -26,6 +26,7 @@ import {
   isMobileDevice,
   resolveDefaultGraphicsOptions,
   resolveMaxDpr,
+  resolveMaxEdgeCap,
   snapFrameDeltaSec,
 } from './mobilePerf';
 import { computeClearRank } from './rank';
@@ -296,6 +297,7 @@ export interface BloodWebQaApi {
   wasmBytes: number;
   fps: number;
   avgFrameMs: number;
+  drsScale: number;
   coldStartMs: number;
   modelsLoaded: number;
   skinnedLoaded: number;
@@ -884,6 +886,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     wasmBytes: 0,
     fps: 0,
     avgFrameMs: 0,
+    drsScale: 1,
     coldStartMs: 0,
     modelsLoaded: 0,
     skinnedLoaded: 0,
@@ -980,11 +983,12 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       initialSavedSettings.quality === 'high' ||
       initialSavedSettings.quality === 'ultra' ||
       initialSavedSettings.quality === 'cinematic';
+    const drsEnabled = !shotParam && !opts.startInStudio;
     const drsGovernor = new BloodDrsGovernor({
-      minScale: 0.75,
+      minScale: mobileDevice ? 0.75 : 0.72,
       maxScale: 1.0,
       step: 0.05,
-      minAdjustIntervalMs: 600,
+      minAdjustIntervalMs: mobileDevice ? 600 : 900,
     });
     let cachedCanvasW = 1280;
     let cachedCanvasH = 720;
@@ -997,11 +1001,11 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       cachedCanvasH = rawH || 720;
       const maxDpr = resolveMaxDpr(activeQuality, mobileDevice, Boolean(shotParam));
       const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), maxDpr);
-      const scale = mobileDevice && !shotParam && !opts.startInStudio ? drsGovernor.scale : 1;
+      const scale = drsEnabled ? drsGovernor.scale : 1;
       const targetW = cachedCanvasW * dpr * scale;
       const targetH = cachedCanvasH * dpr * scale;
       const maxEdge = Math.max(targetW, targetH);
-      const maxEdgeCap = !mobileDevice && !shotParam && !webgpuUnavailable && (activeQuality === 'cinematic' || activeQuality === 'ultra') ? 2560 : 1920;
+      const maxEdgeCap = resolveMaxEdgeCap(activeQuality, mobileDevice, Boolean(shotParam), webgpuUnavailable);
       const fit = maxEdge > maxEdgeCap ? maxEdgeCap / maxEdge : 1;
       const w = Math.max(240, Math.round((targetW * fit) / 2) * 2);
       const h = Math.max(160, Math.round((targetH * fit) / 2) * 2);
@@ -1472,7 +1476,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       qa.graphicsOptions = { quality, gtao, dof, bloom };
       const ok = e.mango_web_set_graphics_options(handle, qualityToTier(quality), gtao ? 1 : 0, dof ? 1 : 0, bloom ? 1 : 0);
       if (qualityChanged) {
-        if (mobileDevice) drsGovernor.reset();
+        if (drsEnabled) drsGovernor.reset();
         const sz = computeSize();
         if (sz.w !== activeCanvas.width || sz.h !== activeCanvas.height) {
           void applyResize(sz.w, sz.h);
@@ -2369,7 +2373,18 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let lastTangMeshFloats = -1;
     let firstFrameDone = false;
     let lastTime = performance.now();
-    let frameTimes: number[] = [];
+    const frameTimesBuf = new Float64Array(60);
+    let frameTimesIdx = 0;
+    let frameTimesCount = 0;
+    let frameTimesSum = 0;
+    const touchActive: Record<InputAction, boolean> = {
+      left: false,
+      right: false,
+      up: false,
+      down: false,
+      jump: false,
+      run: false,
+    };
     let frameWaiters: Array<() => void> = [];
     let resizing = false;
     let pendingResize: { w: number; h: number } | null = null;
@@ -2909,8 +2924,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       const dt = snapFrameDeltaSec(rawDt);
       lastTime = now;
 
-      if (firstFrameDone && mobileDevice && !shotParam && !opts.startInStudio && !qa.paused && !resizing && !fallbackInFlight && rawDt > 0 && rawDt <= 0.12) {
-        const drsRes = drsGovernor.update(rawDt * 1000, now, qualityManuallySet);
+      if (firstFrameDone && drsEnabled && !qa.paused && !resizing && !fallbackInFlight && rawDt > 0 && rawDt <= 0.12) {
+        const lockQuality = qualityManuallySet || !mobileDevice;
+        const drsRes = drsGovernor.update(rawDt * 1000, now, lockQuality);
         if (drsRes.stepDownQuality && currentSettings.quality !== 'balanced') {
           const nextQ: GameSettings['quality'] =
             currentSettings.quality === 'cinematic'
@@ -2951,14 +2967,12 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             if (!boundCodes.has(k) && !DEFAULT_WASM_GAMEPLAY_KEYS.has(k)) effPressed.add(k);
           }
           const ti = hudUi.getTouchInput();
-          const touchActive: Record<InputAction, boolean> = {
-            left: ti.left,
-            right: ti.right,
-            up: ti.up,
-            down: ti.down,
-            jump: ti.jump,
-            run: ti.run,
-          };
+          touchActive.left = ti.left;
+          touchActive.right = ti.right;
+          touchActive.up = ti.up;
+          touchActive.down = ti.down;
+          touchActive.jump = ti.jump;
+          touchActive.run = ti.run;
           const pads = getConnectedGamepads();
           syncConnectedControllerName();
           const padPauseNow = pads.some((gp) => isPadButtonDown(gp, 9));
@@ -3763,10 +3777,16 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           }
 
           const frameMs = performance.now() - t0;
-          frameTimes.push(frameMs);
-          if (frameTimes.length > 60) frameTimes.shift();
-          const avg = frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length;
-          qa.avgFrameMs = avg;
+          if (frameTimesCount === 60) {
+            frameTimesSum -= frameTimesBuf[frameTimesIdx];
+          } else {
+            frameTimesCount += 1;
+          }
+          frameTimesBuf[frameTimesIdx] = frameMs;
+          frameTimesSum += frameMs;
+          frameTimesIdx = (frameTimesIdx + 1) % 60;
+          qa.avgFrameMs = frameTimesSum / frameTimesCount;
+          qa.drsScale = drsEnabled ? drsGovernor.scale : 1;
           qa.fps = dt > 0 ? Math.min(240, qa.fps === 0 ? 1 / dt : qa.fps * 0.9 + (1 / dt) * 0.1) : 0;
           if (gpuPerfOverlay?.isVisible()) {
             gpuPerfOverlay.update({
@@ -3781,7 +3801,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               totalGpuMs: frameMs,
               frameCpuMs: frameMs,
               fps: qa.fps,
-              drsScale: mobileDevice ? drsGovernor.scale : 1,
+              drsScale: qa.drsScale,
               casStrength: 0,
               quality: activeQuality,
               msaaSamples: 1,

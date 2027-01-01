@@ -242,7 +242,7 @@ priv fn render_postfx_pipeline(
         cur_is_a = !cur_is_a
     }
 
-    // 4b + 5. Fused volumetric mist + 2-layer sunlit valley aerial haze + crepuscular god-rays (saves 1 full-res HDR depth pass!)
+    // 4b + 5. Compute atmosphere params once; fused into OutputGrade whenever output_grade_2d is loaded (saves 1 full-res HDR pass!)
     let want_mist = r.config.enable_mist && r.stage.biome != .SunpetalMeadow && r.stage.biome != .CloudspireSkyway
     let mist_density = match r.stage.biome {
         .CanopyGlade => 22.0f32,
@@ -256,70 +256,72 @@ priv fn render_postfx_pipeline(
     let mist_start_ndc = (cam.z_far / (cam.z_far - cam.z_near)) * (1.0f32 - cam.z_near / mist_dist)
     let dist_ratio = focus_dist / 15.6f32
     let eff_mist_density = mist_density * dist_ratio * dist_ratio
-    if !r.shaders.god_rays_2d.is_none() {
-        if (r.config.enable_god_rays || want_mist) && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
+    let haze_str = match r.stage.biome {
+        .SunpetalMeadow => 0.24f32,
+        .CanopyGlade => 0.16f32,
+        .MagmaBasalt => 0.14f32,
+        .CloudspireSkyway => 0.22f32,
+        .ObsidianKeep => 0.08f32,
+        .FrostbiteGlacier => 0.16f32,
+        .StarlightWhimsy => 0.08f32,
+    }
+    let warm_haze = match r.stage.biome {
+        .SunpetalMeadow => math.Vec3.new(1.00f32, 0.79f32, 0.42f32),
+        .CanopyGlade => math.Vec3.new(0.70f32, 0.86f32, 0.48f32),
+        .MagmaBasalt => math.Vec3.new(0.78f32, 0.17f32, 0.04f32),
+        .CloudspireSkyway => math.Vec3.new(1.00f32, 0.89f32, 0.67f32),
+        .ObsidianKeep => math.Vec3.new(0.14f32, 0.09f32, 0.32f32),
+        .FrostbiteGlacier => math.Vec3.new(0.60f32, 0.82f32, 1.00f32),
+        .StarlightWhimsy => math.Vec3.new(0.32f32, 0.16f32, 0.78f32),
+    }
+    let cool_haze = math.Vec3.new(fog_col.r.to_f32() / 255.0f32, fog_col.g.to_f32() / 255.0f32, fog_col.b.to_f32() / 255.0f32)
+    if r.shaders.output_grade_2d.is_none() {
+        if !r.shaders.god_rays_2d.is_none() {
+            if (r.config.enable_god_rays || want_mist) && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
+                let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
+                web_post_idx = web_post_idx + 1u64
+                let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "strength", if r.config.enable_god_rays { r.palette.sun_shaft_opacity } else { 0.0f32 })
+                let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "wonder_mix", wonder_mix)
+                let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "focus_dist", focus_dist)
+                let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "z_near", cam.z_near)
+                let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "z_far", cam.z_far)
+                let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "haze_strength", if r.config.enable_god_rays { haze_str } else { 0.0f32 })
+                let _ = fletch_2d.set_shader_vec3(r.shaders.god_rays_2d, "warm_haze", warm_haze)
+                let _ = fletch_2d.set_shader_vec3(r.shaders.god_rays_2d, "cool_haze", cool_haze)
+                let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "mist_density", if want_mist { eff_mist_density } else { 0.0f32 })
+                let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "mist_start_ndc", mist_start_ndc)
+                let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "mist_shaft_str", if want_mist { 0.035f32 } else { 0.0f32 })
+                let _ = fletch_2d.set_shader_vec3(r.shaders.god_rays_2d, "mist_color", cool_haze)
+                fletch_2d.begin_texture_mode(next_rt)
+                fletch_2d.clear_background(fletch_core.BLACK)
+                fletch_2d.draw_shader_texture_depth(
+                    r.shaders.god_rays_2d,
+                    post_tex,
+                    fletch_2d.render_texture_depth(r.rt_scene),
+                    full_dst,
+                    time_sec,
+                    0.0f32,
+                )
+                fletch_2d.end_texture_mode()
+                post_tex = fletch_2d.render_texture_color(next_rt)
+                cur_is_a = !cur_is_a
+            }
+        } else if want_mist && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
             let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
             web_post_idx = web_post_idx + 1u64
-            let haze_str = match r.stage.biome {
-                .SunpetalMeadow => 0.24f32,
-                .CanopyGlade => 0.16f32,
-                .MagmaBasalt => 0.14f32,
-                .CloudspireSkyway => 0.22f32,
-                .ObsidianKeep => 0.08f32,
-                .FrostbiteGlacier => 0.16f32,
-                .StarlightWhimsy => 0.08f32,
-            }
-            let warm_haze = match r.stage.biome {
-                .SunpetalMeadow => math.Vec3.new(1.00f32, 0.79f32, 0.42f32),
-                .CanopyGlade => math.Vec3.new(0.70f32, 0.86f32, 0.48f32),
-                .MagmaBasalt => math.Vec3.new(0.78f32, 0.17f32, 0.04f32),
-                .CloudspireSkyway => math.Vec3.new(1.00f32, 0.89f32, 0.67f32),
-                .ObsidianKeep => math.Vec3.new(0.14f32, 0.09f32, 0.32f32),
-                .FrostbiteGlacier => math.Vec3.new(0.60f32, 0.82f32, 1.00f32),
-                .StarlightWhimsy => math.Vec3.new(0.32f32, 0.16f32, 0.78f32),
-            }
-            let cool_haze = math.Vec3.new(fog_col.r.to_f32() / 255.0f32, fog_col.g.to_f32() / 255.0f32, fog_col.b.to_f32() / 255.0f32)
-            let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "strength", if r.config.enable_god_rays { r.palette.sun_shaft_opacity } else { 0.0f32 })
-            let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "wonder_mix", wonder_mix)
-            let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "focus_dist", focus_dist)
-            let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "z_near", cam.z_near)
-            let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "z_far", cam.z_far)
-            let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "haze_strength", if r.config.enable_god_rays { haze_str } else { 0.0f32 })
-            let _ = fletch_2d.set_shader_vec3(r.shaders.god_rays_2d, "warm_haze", warm_haze)
-            let _ = fletch_2d.set_shader_vec3(r.shaders.god_rays_2d, "cool_haze", cool_haze)
-            let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "mist_density", if want_mist { eff_mist_density } else { 0.0f32 })
-            let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "mist_start_ndc", mist_start_ndc)
-            let _ = fletch_2d.set_shader_f32(r.shaders.god_rays_2d, "mist_shaft_str", if want_mist { 0.035f32 } else { 0.0f32 })
-            let _ = fletch_2d.set_shader_vec3(r.shaders.god_rays_2d, "mist_color", cool_haze)
             fletch_2d.begin_texture_mode(next_rt)
             fletch_2d.clear_background(fletch_core.BLACK)
-            fletch_2d.draw_shader_texture_depth(
-                r.shaders.god_rays_2d,
+            fletch_2d.draw_postfx_depth(
+                fletch_2d.PostFxPass.volumetric_mist(eff_mist_density, mist_start_ndc, 0.035f32, 2.6f32, fog_col),
                 post_tex,
                 fletch_2d.render_texture_depth(r.rt_scene),
                 full_dst,
                 time_sec,
-                0.0f32,
             )
             fletch_2d.end_texture_mode()
             post_tex = fletch_2d.render_texture_color(next_rt)
             cur_is_a = !cur_is_a
         }
-    } else if want_mist && !r.rt_post_a.is_none() && !r.rt_post_b.is_none() {
-        let next_rt = pick_post_rt(r, cur_is_a, web_post_idx)
-        web_post_idx = web_post_idx + 1u64
-        fletch_2d.begin_texture_mode(next_rt)
-        fletch_2d.clear_background(fletch_core.BLACK)
-        fletch_2d.draw_postfx_depth(
-            fletch_2d.PostFxPass.volumetric_mist(eff_mist_density, mist_start_ndc, 0.035f32, 2.6f32, fog_col),
-            post_tex,
-            fletch_2d.render_texture_depth(r.rt_scene),
-            full_dst,
-            time_sec,
-        )
-        fletch_2d.end_texture_mode()
-        post_tex = fletch_2d.render_texture_color(next_rt)
-        cur_is_a = !cur_is_a
     }
 
     // 6. 16-tap Golden-Angle Vogel-disk linear-depth DoF (eliminates portrait blur & diagonal x star stipples!)
@@ -399,20 +401,29 @@ priv fn render_postfx_pipeline(
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "vignette_strength", vig)
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "enable_vignette", if r.config.enable_vignette { 1.0f32 } else { 0.0f32 })
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "wonder_mix", wonder_mix)
+            let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "gr_strength", if r.config.enable_god_rays { r.palette.sun_shaft_opacity } else { 0.0f32 })
+            let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "focus_dist", focus_dist)
+            let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "z_near", cam.z_near)
+            let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "z_far", cam.z_far)
+            let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "haze_strength", if r.config.enable_god_rays { haze_str } else { 0.0f32 })
+            let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "mist_density", if want_mist { eff_mist_density } else { 0.0f32 })
+            let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "mist_start_ndc", mist_start_ndc)
             let _ = fletch_2d.set_shader_vec3(r.shaders.output_grade_2d, "shadow_tint", sh_tint)
             let _ = fletch_2d.set_shader_vec3(r.shaders.output_grade_2d, "highlight_tint", hi_tint)
+            let _ = fletch_2d.set_shader_vec3(r.shaders.output_grade_2d, "warm_haze", warm_haze)
+            let _ = fletch_2d.set_shader_vec3(r.shaders.output_grade_2d, "cool_haze", cool_haze)
             let is_sub_rect = dst.x != 0.0f32 || dst.y != 0.0f32 || dst.w != full_dst.w || dst.h != full_dst.h
             let direct_to_dst = !r.config.enable_fxaa && !r.config.enable_cas && !is_sub_rect
             if direct_to_dst {
                 if !bloom_tex.is_none() {
                     fletch_2d.set_shader_aux_texture(0u32, bloom_tex)
                 }
-                fletch_2d.draw_shader_texture(r.shaders.output_grade_2d, post_tex, dst, time_sec, 0.0f32)
+                fletch_2d.draw_shader_texture_depth(r.shaders.output_grade_2d, post_tex, fletch_2d.render_texture_depth(r.rt_scene), dst, time_sec, 0.0f32)
                 fletch_2d.clear_shader_aux_textures()
                 return
             }
-            let next_rt = if r.config.use_unique_post_rts && r.rt_post_extra.len() >= 3u64 && !r.rt_post_extra[2].is_none() {
-                r.rt_post_extra[2]
+            let next_rt = if !r.rt_post_srgb.is_none() {
+                r.rt_post_srgb
             } else {
                 pick_post_rt(r, cur_is_a, web_post_idx)
             }
@@ -422,7 +433,7 @@ priv fn render_postfx_pipeline(
             if !bloom_tex.is_none() {
                 fletch_2d.set_shader_aux_texture(0u32, bloom_tex)
             }
-            fletch_2d.draw_shader_texture(r.shaders.output_grade_2d, post_tex, full_dst, time_sec, 0.0f32)
+            fletch_2d.draw_shader_texture_depth(r.shaders.output_grade_2d, post_tex, fletch_2d.render_texture_depth(r.rt_scene), full_dst, time_sec, 0.0f32)
             fletch_2d.clear_shader_aux_textures()
             fletch_2d.end_texture_mode()
             post_tex = fletch_2d.render_texture_color(next_rt)
@@ -437,8 +448,8 @@ priv fn render_postfx_pipeline(
                     fletch_2d.draw_shader_texture(r.shaders.fxaa_cas_2d, post_tex, dst, time_sec, 0.0f32)
                     return
                 }
-                let fxaa_rt = if r.config.use_unique_post_rts && r.rt_post_extra.len() >= 4u64 && !r.rt_post_extra[3].is_none() {
-                    r.rt_post_extra[3]
+                let fxaa_rt = if r.config.use_unique_post_rts && r.rt_post_extra.len() >= 1u64 && !r.rt_post_extra[0].is_none() {
+                    r.rt_post_extra[0]
                 } else {
                     pick_post_rt(r, cur_is_a, web_post_idx)
                 }
@@ -455,8 +466,8 @@ priv fn render_postfx_pipeline(
                     fletch_2d.draw_postfx(fxaa_pass, post_tex, dst, time_sec)
                     return
                 }
-                let fxaa_rt = if r.config.use_unique_post_rts && r.rt_post_extra.len() >= 4u64 && !r.rt_post_extra[3].is_none() {
-                    r.rt_post_extra[3]
+                let fxaa_rt = if r.config.use_unique_post_rts && r.rt_post_extra.len() >= 1u64 && !r.rt_post_extra[0].is_none() {
+                    r.rt_post_extra[0]
                 } else {
                     pick_post_rt(r, cur_is_a, web_post_idx)
                 }

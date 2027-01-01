@@ -595,7 +595,8 @@ test "fletch_beta19 w5_p1 1280x720 unified DualKawaseBloomChain WebRtDesc re-ent
         mut v3t, mut tmd, mut tmt, mut tc, mut status,
     )
     assert(ok == 1u32)
-    assert(ehdr.rt_count == 13u32)
+    // Wave 45b: mist/haze/god-rays fused into OutputGrade (13 -> 12 passes; OutputGrade writes RGBA8 rt_post_srgb).
+    assert(ehdr.rt_count == 12u32)
 
     let dw: [u32; 4] = [640u32, 320u32, 160u32, 80u32]
     let dh: [u32; 4] = [360u32, 180u32, 90u32, 45u32]
@@ -606,6 +607,7 @@ test "fletch_beta19 w5_p1 1280x720 unified DualKawaseBloomChain WebRtDesc re-ent
     let up_pass: [u32; 3] = [0u32; 3]
     let phys_cnt: u32 = 0u32
     let max_full_ord: u32 = 0u32
+    let full_srgb_cnt: u32 = 0u32
     let full_reentry_cnt: u32 = 0u32
 
     for ri in 0..ehdr.rt_count.to_u64() {
@@ -620,9 +622,12 @@ test "fletch_beta19 w5_p1 1280x720 unified DualKawaseBloomChain WebRtDesc re-ent
         assert(copy_src == 0u32)
         if !is_reentry { phys_cnt = phys_cnt + 1u32 }
         if d.width == 1280u32 && d.height == 720u32 {
-            assert(is_hdr)
+            if is_hdr {
+                if is_reentry { full_reentry_cnt = full_reentry_cnt + 1u32 }
+            } else {
+                full_srgb_cnt = full_srgb_cnt + 1u32
+            }
             if d.pad0 > max_full_ord { max_full_ord = d.pad0 }
-            if is_reentry { full_reentry_cnt = full_reentry_cnt + 1u32 }
         }
         for mi in 0..4u64 {
             if d.width == dw[mi] && d.height == dh[mi] {
@@ -640,9 +645,10 @@ test "fletch_beta19 w5_p1 1280x720 unified DualKawaseBloomChain WebRtDesc re-ent
         }
     }
 
-    // Wave 42a: 8 -> 4 full-res RTs (rt_scene, rt_depth_snap on gap stages, rt_post_a, rt_post_b) + 4 bloom mips = 8 physical RTs (down from 12).
-    assert(phys_cnt == 8u32)
-    assert(full_reentry_cnt >= 2u32)
+    // Wave 45b: 4 full-res HDR RTs (rt_scene, rt_depth_snap, rt_post_a, rt_post_b) + 1 RGBA8 rt_post_srgb + 4 bloom mips = 9 physical RTs; 0 full-res re-entries.
+    assert(phys_cnt == 9u32)
+    assert(full_srgb_cnt == 1u32)
+    assert(full_reentry_cnt == 0u32)
     for mi in 0..4u64 { assert(down_slot[mi] > 0u32 && down_ord[mi] > 0u32) }
     assert(down_ord[0] < down_ord[1] && down_ord[1] < down_ord[2] && down_ord[2] < down_ord[3])
     for ui in 0..3u64 {

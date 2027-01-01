@@ -4,6 +4,7 @@ import {
   isMobileDevice,
   resolveDefaultGraphicsOptions,
   resolveMaxDpr,
+  resolveMaxEdgeCap,
   snapFrameDeltaSec,
 } from '../src/web-blood/mobilePerf';
 
@@ -66,6 +67,16 @@ describe('mobilePerf helpers', () => {
     expect(resolveMaxDpr('cinematic', true, false)).toBe(1.5);
     expect(resolveMaxDpr('balanced', false, false)).toBe(2.0);
     expect(resolveMaxDpr('high', true, true)).toBe(2.0);
+  });
+
+  test('resolveMaxEdgeCap keeps 2560 exclusively for desktop WebGPU cinematic mode', () => {
+    expect(resolveMaxEdgeCap('cinematic', false, false, false)).toBe(2560);
+    expect(resolveMaxEdgeCap('cinematic', false, false, true)).toBe(1920);
+    expect(resolveMaxEdgeCap('ultra', false, false, false)).toBe(1920);
+    expect(resolveMaxEdgeCap('high', false, false, false)).toBe(1920);
+    expect(resolveMaxEdgeCap('balanced', false, false, false)).toBe(1920);
+    expect(resolveMaxEdgeCap('cinematic', true, false, false)).toBe(1920);
+    expect(resolveMaxEdgeCap('cinematic', false, true, false)).toBe(1920);
   });
 
   test('snapFrameDeltaSec snaps near 60Hz/120Hz and clamps outliers', () => {

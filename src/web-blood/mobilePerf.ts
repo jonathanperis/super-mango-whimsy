@@ -76,6 +76,16 @@ export function resolveMaxDpr(
   return 1.5;
 }
 
+export function resolveMaxEdgeCap(
+  quality: BloodQualityTier | undefined,
+  mobile: boolean,
+  shotMode: boolean,
+  webgpuUnavailable: boolean,
+): number {
+  if (!mobile && !shotMode && !webgpuUnavailable && quality === 'cinematic') return 2560;
+  return 1920;
+}
+
 export function snapFrameDeltaSec(rawDtSec: number): number {
   if (!Number.isFinite(rawDtSec) || rawDtSec <= 0) return 1 / 60;
   let dt = Math.max(0.001, Math.min(0.05, rawDtSec));

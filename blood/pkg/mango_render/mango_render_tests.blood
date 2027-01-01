@@ -1289,7 +1289,7 @@ test "PR77 fused output_grade_2d sample_aux(0) compiles across 5 targets and ren
                 use_unique_post_rts: true,
             }
             let r = DioramaRenderer.create(cfg, move st)
-            assert r.rt_post_extra.len() == 4u64
+            assert r.rt_post_extra.len() == 1u64 && !r.rt_post_srgb.is_none()
             r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
             let img = fletch.Headless.snapshot_image()
             let sum: u64 = 0u64
@@ -1657,7 +1657,7 @@ test "PR80 diorama craft, landmark clearance, soft wonder glow, and postfx LDR p
                 use_unique_post_rts: true,
             }
             let r = DioramaRenderer.create(cfg, move st)
-            assert r.rt_post_extra.len() == 4u64 && !r.rt_post_extra[2].is_none() && !r.rt_post_extra[3].is_none()
+            assert r.rt_post_extra.len() == 1u64 && !r.rt_post_extra[0].is_none() && !r.rt_post_srgb.is_none()
             r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
             let img = fletch.Headless.snapshot_image()
             let sum: u64 = 0u64
@@ -3688,5 +3688,105 @@ test "wave45a_shader_guards_and_5_target_codegen" {
     assert SMW_SKY_DOME_WGSL.contains("if (rnd1 > 0.76)")
     assert SMW_DOF_2D_WGSL.contains("let ca = cos(ang0)")
     assert !SMW_DOF_2D_WGSL.contains("gstep * 15.0")
+}
+
+test "wave45b_fused_output_grade_srgb_rt_and_light_culling" {
+    let sm = fletch_2d.ShaderSlotMap.new()
+    let load_ok = try {
+        let oid = sm.load_wgsl("wave45b_og", SMW_OUTPUT_GRADE_2D_WGSL)?
+        let o_wgsl = sm.emit_wgsl_2d_source(oid)?
+        let o_msl = sm.emit_msl_source(oid)?
+        let o_g450 = sm.emit_glsl450_source(oid)?
+        let o_g300 = sm.emit_glsl_es300_source(oid)?
+        let o_hlsl = sm.emit_hlsl50_source(oid)?
+        assert o_wgsl.len() > 0u64 && o_msl.len() > 0u64 && o_g450.len() > 0u64 && o_g300.len() > 0u64 && o_hlsl.len() > 0u64
+        assert o_wgsl.contains("_depth_tex") && o_wgsl.contains("_aux0_tex")
+        assert o_msl.contains("_depth_tex") && o_msl.contains("_aux0_tex")
+        assert o_g300.contains("_depth_tex") && o_g300.contains("_aux0_tex")
+
+        let did = sm.load_wgsl("wave45b_dof", SMW_DOF_2D_WGSL)?
+        assert sm.emit_wgsl_2d_source(did)?.len() > 0u64
+        assert sm.emit_msl_source(did)?.len() > 0u64
+        assert sm.emit_glsl450_source(did)?.len() > 0u64
+        assert sm.emit_glsl_es300_source(did)?.len() > 0u64
+        assert sm.emit_hlsl50_source(did)?.len() > 0u64
+
+        let fid = sm.load_wgsl("wave45b_fxaa", SMW_FXAA_CAS_2D_WGSL)?
+        assert sm.emit_wgsl_2d_source(fid)?.len() > 0u64
+        assert sm.emit_msl_source(fid)?.len() > 0u64
+        assert sm.emit_glsl450_source(fid)?.len() > 0u64
+        assert sm.emit_glsl_es300_source(fid)?.len() > 0u64
+        assert sm.emit_hlsl50_source(fid)?.len() > 0u64
+        true
+    } catch {
+        fletch_2d.ShaderError.CompileFailed { message } => {
+            let _ = message
+            false
+        },
+        fletch_2d.ShaderError.InvalidShader => false,
+        fletch_2d.ShaderError.RenderFailed { message } => {
+            let _ = message
+            false
+        },
+    }
+    assert load_ok
+    assert SMW_DOF_2D_WGSL.contains("if (z0 > 54.0)")
+    assert !SMW_FXAA_CAS_2D_WGSL.contains("tang * 8.0")
+    assert !SMW_SKY_DOME_WGSL.contains("c3 * 0.34")
+
+    let mgr = mango_core.LocalLightManager.new()
+    let inputs: Vec<mango_core.LocalLightInput> = []
+    for i in 0..10u32 {
+        inputs.push(mango_core.LocalLightInput {
+            id: "vis_${i}",
+            x: 10.0 + i.to_f64() * 0.5,
+            y: 1.0,
+            z: 0.2,
+            radius: 3.0,
+            color_hex: "#FFD848",
+            intensity: 1.5,
+            flicker_amp: 0.0,
+            flicker_freq: 0.0,
+            phase: 0.0,
+            priority: 1.0,
+            hero_shadow: false,
+        })
+    }
+    inputs.push(mango_core.LocalLightInput {
+        id: "far_off",
+        x: 40.0,
+        y: 1.0,
+        z: 0.2,
+        radius: 3.0,
+        color_hex: "#FFD848",
+        intensity: 1.5,
+        flicker_amp: 0.0,
+        flicker_freq: 0.0,
+        phase: 0.0,
+        priority: 10.0,
+        hero_shadow: false,
+    })
+    let _ = mgr.set_lights(inputs, -5.0, 50.0)
+    let (_e6, c6) = build_extra_lights_for_focus_budget(mgr, 12.0, 6u64)
+    assert c6 == 6u64
+    let (_e8, c8) = build_extra_lights_for_focus_budget(mgr, 12.0, 8u64)
+    assert c8 == 8u64
+    let (_efar, cfar) = build_extra_lights_for_focus_budget(mgr, 40.0, 8u64)
+    assert cfar == 1u64
+
+    let st = builtin_stage_1_1_visual()
+    let mgr2 = mango_core.LocalLightManager.new()
+    let no_lights: Vec<mango_core.LocalLightInput> = []
+    populate_stage_local_lights(st, no_lights, mut mgr2)
+    let (extra, cnt) = build_extra_lights_for_focus(mgr2, mango_core.wx(st.stars[0].x_px.to_f64()))
+    assert cnt > 0u64 && cnt <= 6u64
+    let found_star = false
+    for i in 0..cnt {
+        let lt = extra.lights[i]
+        if std.f32.abs(lt.range - 3.6f32) < 0.01f32 && std.f32.abs(lt.intensity - 1.5f32) < 0.01f32 {
+            found_star = true
+        }
+    }
+    assert found_star
 }
 
