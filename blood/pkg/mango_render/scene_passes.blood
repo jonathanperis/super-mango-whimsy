@@ -236,6 +236,7 @@ priv fn draw_opaque_scene_contents(
     fw: view mango_core.MangoFletchWorld,
 ) needs { fletch_3d.Draw3D } {
     fletch_3d.begin_mode_3d(cam)
+    fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.opaque())
     fletch_3d.set_ibl_3d(sky_ibl)
     let active_env = if wonder_mix > 0.5f32 && !r.wonder_env_map_tex.is_none() { r.wonder_env_map_tex } else { r.env_map_tex }
     fletch_3d.set_env_map_3d(active_env)
@@ -553,8 +554,8 @@ priv fn draw_opaque_scene_contents(
     } else {
         fletch_3d.draw_skybox_3d(sky_visual)
     }
-    // Pre-warm immediate-mode non-instanced 3D PSO (`vs_3d`/`fs_3d`, `bufferCount=1`, depthWrite=true)
-    // used by `fire_flames`, `wonder_bud`, `FasterBird`, and `sensors` so stage switches stay at dPipelines=0.
+    // Pre-warm opaque 3D PSOs (`blendIdx=4`, `bufferCount=1`/`2`, depthWrite=true, `isVlit=true/false`)
+    // used by `fire_flames`, `wonder_bud`, `FasterBird`, `sensors`, and `platform_tile_gpu` so stage switches stay at dPipelines=0.
     if r.frame_count <= 1u64 {
         fletch_3d.set_material_3d(fletch_3d.Material3D {
             albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 1.0f32, specular: 0.0f32,
@@ -566,7 +567,28 @@ priv fn draw_opaque_scene_contents(
             0.01f32, 0.01f32, 0.01f32,
             fletch_core.WHITE,
         )
+        fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.ggx())
+        fletch_3d.draw_cube(
+            math.Vec3.new(0.0f32, -999.0f32, 0.0f32),
+            0.01f32, 0.01f32, 0.01f32,
+            fletch_core.WHITE,
+        )
+        reset_procedural_material_state()
+        if !r.shared_kit.glint_octa_gpu.is_none() {
+            r.scratch.insts_a.clear()
+            r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(
+                math.Mat4.from_scale_rotation_translation(
+                    math.Vec3.splat(0.01f32),
+                    math.Quat.IDENTITY,
+                    math.Vec3.new(0.0f32, -999.0f32, 0.0f32),
+                ),
+                fletch_core.WHITE,
+            ))
+            fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.glint_octa_gpu, r.scratch.insts_a, fletch_core.TextureId.NONE)
+        }
+        reset_procedural_material_state()
     }
+    fletch_3d.end_render_state_3d()
     fletch_3d.end_mode_3d()
 }
 
@@ -1199,17 +1221,17 @@ priv fn draw_translucent_fx_pass(
     if r.stage.biome == .ObsidianKeep && !r.shared_kit.goal_halo_gpu.is_none() {
         let world_w3d = mango_core.world_width_3d(r.stage.screen_count).to_f32()
         r.scratch.insts_a.clear()
-        let bay_x: f32 = -2.0f32
+        let bay_x: f32 = -2.4f32
         let bi: i32 = 0i32
-        while bay_x <= world_w3d + 4.0f32 {
+        while bay_x <= world_w3d + 4.4f32 {
             if bay_x >= fx_lo && bay_x <= fx_hi {
                 let flk = 0.88f32 + 0.14f32 * std.f32.sin(time_sec * 8.4f32 + bi.to_f32() * 1.3f32)
                 r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(
-                    math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.42f32 * flk), math.Quat.IDENTITY, math.Vec3.new(bay_x, 2.05f32 + 0.22f32, -4.14f32)),
+                    math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.42f32 * flk), math.Quat.IDENTITY, math.Vec3.new(bay_x, 2.05f32 + 0.22f32, -4.70f32)),
                     fletch_core.Rgba.new(255u8, 168u8, 62u8, 46u8),
                 ))
             }
-            bay_x = bay_x + 6.4f32
+            bay_x = bay_x + 7.4f32
             bi = bi + 1i32
         }
         if r.scratch.insts_a.len() > 0u64 {

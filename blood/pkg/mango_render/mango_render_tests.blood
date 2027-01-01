@@ -2757,7 +2757,7 @@ test "wave30_canopy_glade_skips_opaque_kit_cascade0_self_shadow" {
     assert should_cast_opaque_kit_shadow(.SunpetalMeadow)
     assert should_cast_opaque_kit_shadow(.MagmaBasalt)
     assert should_cast_opaque_kit_shadow(.CloudspireSkyway)
-    assert should_cast_opaque_kit_shadow(.ObsidianKeep)
+    assert !should_cast_opaque_kit_shadow(.ObsidianKeep)
     assert !should_cast_opaque_kit_shadow(.FrostbiteGlacier)
     assert should_cast_opaque_kit_shadow(.StarlightWhimsy)
 }
@@ -3679,7 +3679,7 @@ test "wave45a_shader_guards_and_5_target_codegen" {
     }
     assert load_ok
 
-    assert SMW_BACKDROP_CLAY_WGSL.contains("if (wpos.z > -6.2)")
+    assert SMW_BACKDROP_CLAY_WGSL.contains("if (wpos.z > -4.6)")
     assert SMW_BACKDROP_CLAY_WGSL.contains("if (params.backdrop_mode <= 0.5)")
     assert !SMW_BACKDROP_CLAY_WGSL.contains("select(vec3f(0.0), base * eval_extra_lights")
     assert SMW_GRASS_SHELLS_WGSL.contains("if (alpha <= 0.008)")
@@ -3971,7 +3971,7 @@ test "wave45e zero-pow shaders, single-pass rt_scene, apply_live_lighting water-
     assert !SMW_WATER_WGSL.contains("pow(")
     assert !SMW_SKY_DOME_WGSL.contains("pow(")
     assert !SMW_DOF_2D_WGSL.contains("pow(")
-    assert SMW_DOF_2D_WGSL.contains("z0 < 23.0")
+    assert SMW_DOF_2D_WGSL.contains("z0 < 18.2")
     assert SMW_DOF_2D_WGSL.contains("dof_fast_sin01")
     assert !SMW_WATER_WGSL.contains("sample_scene_depth")
     assert SMW_OUTPUT_GRADE_2D_WGSL.contains("pow124_vec3")
@@ -4009,5 +4009,55 @@ test "wave45e zero-pow shaders, single-pass rt_scene, apply_live_lighting water-
         r.unload()
         bank.unload()
     }
+}
+
+test "wave45f_opaque_hsr_keep_shadow_and_mango_morph_sanitization" {
+    let rs = fletch_core.RenderState3D.opaque()
+    assert rs.blend_mode.code() == 3u32
+    assert rs.cull_mode == .None
+    assert rs.depth_write
+
+    assert !should_cast_opaque_kit_shadow(.ObsidianKeep)
+    assert should_cast_opaque_kit_shadow(.SunpetalMeadow)
+
+    assert verify_all_shaders_5_targets().all_ok
+    assert SMW_BACKDROP_CLAY_WGSL.contains("wpos.z > -4.6")
+    assert SMW_GRASS_SHELLS_WGSL.contains("shell_t < 0.45 && wpos.z > -0.95")
+    assert SMW_DOF_2D_WGSL.contains("z0 < 18.2")
+    assert SMW_DOF_2D_WGSL.contains("rad_px <= 0.45")
+
+    let sm2 = fletch_2d.ShaderSlotMap.new()
+    let dof_ok = try {
+        let did = sm2.load_wgsl("wave45f_dof", SMW_DOF_2D_WGSL)?
+        assert sm2.emit_wgsl_2d_source(did)?.len() > 0u64
+        assert sm2.emit_msl_source(did)?.len() > 0u64
+        assert sm2.emit_glsl450_source(did)?.len() > 0u64
+        assert sm2.emit_glsl_es300_source(did)?.len() > 0u64
+        assert sm2.emit_hlsl50_source(did)?.len() > 0u64
+        true
+    } catch {
+        fletch_2d.ShaderError.CompileFailed { message } => {
+            let _ = message
+            false
+        },
+        fletch_2d.ShaderError.InvalidShader => false,
+        fletch_2d.ShaderError.RenderFailed { message } => {
+            let _ = message
+            false
+        },
+    }
+    assert dof_ok
+
+    let polluted: [f32; 7] = [0.0f32, 1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 1.0f32]
+    let clean_mango = sanitize_initial_morph_weights("mango", polluted)
+    assert clean_mango.len() == 7u64
+    for i in 0..clean_mango.len() {
+        assert clean_mango[i] == 0.0f32
+    }
+    let kept_fish = sanitize_initial_morph_weights("fish", polluted)
+    assert kept_fish.len() == 7u64
+    assert kept_fish[1] == 1.0f32
+    assert kept_fish[3] == 1.0f32
+    assert kept_fish[6] == 1.0f32
 }
 
