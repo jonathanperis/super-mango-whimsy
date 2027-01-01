@@ -126,7 +126,9 @@ export class BloodDrsGovernor {
   readonly maxScale: number;
   readonly step: number;
   readonly minAdjustIntervalMs: number;
+  readonly warmupFrames: number;
   private _scale: number;
+  private _warmupLeft: number;
   private _lastAdjustMs = -Infinity;
   private _emaMs = 16.67;
   private _windowFrames = 0;
@@ -139,12 +141,15 @@ export class BloodDrsGovernor {
     maxScale?: number;
     step?: number;
     minAdjustIntervalMs?: number;
+    warmupFrames?: number;
   }) {
     this.minScale = opts?.minScale ?? 0.75;
     this.maxScale = opts?.maxScale ?? 1.0;
     this.step = opts?.step ?? 0.05;
     this.minAdjustIntervalMs = opts?.minAdjustIntervalMs ?? 600;
+    this.warmupFrames = Math.max(0, Math.floor(opts?.warmupFrames ?? 0));
     this._scale = this.maxScale;
+    this._warmupLeft = this.warmupFrames;
   }
 
   get scale(): number {
@@ -153,6 +158,7 @@ export class BloodDrsGovernor {
 
   reset(): void {
     this._scale = this.maxScale;
+    this._warmupLeft = this.warmupFrames;
     this._lastAdjustMs = -Infinity;
     this._emaMs = 16.67;
     this._windowFrames = 0;
@@ -163,6 +169,13 @@ export class BloodDrsGovernor {
 
   update(rawDtMs: number, nowMs: number, qualityLocked: boolean): DrsUpdateResult {
     if (!Number.isFinite(rawDtMs) || rawDtMs <= 0 || rawDtMs > 120) {
+      return { scale: this._scale, changed: false, stepDownQuality: false };
+    }
+    if (this._warmupLeft > 0) {
+      this._warmupLeft -= 1;
+      if (this._warmupLeft === 0) {
+        this._lastAdjustMs = nowMs;
+      }
       return { scale: this._scale, changed: false, stepDownQuality: false };
     }
     this._emaMs = this._emaMs * 0.88 + rawDtMs * 0.12;

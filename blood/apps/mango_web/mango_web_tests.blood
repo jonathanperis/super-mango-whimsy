@@ -282,7 +282,7 @@ test "Phase 1 mango_web_set_graphics_options toggles real renderer flags and per
     assert(s4c.renderer.bloom.mips.len() > 0u64)
     let _ = std.hot.try_box_put(h, move s4c)
 
-    // mobile High resolution (<=960w, shadow<=768) uses 3 bloom mips; desktop Ultra uses 4
+    // Wave 45d: mobile High and desktop Ultra both use 3 bloom mips
     assert(mango_web_resize(h, 780u32, 1688u32) == 1u32)
     assert(mango_web_set_graphics_options(h, 1u32, 0u32, 0u32, 1u32) == 1u32)
     let .Some(s5) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
@@ -290,7 +290,7 @@ test "Phase 1 mango_web_set_graphics_options toggles real renderer flags and per
     let _ = std.hot.try_box_put(h, move s5)
     assert(mango_web_set_graphics_options(h, 2u32, 1u32, 1u32, 1u32) == 1u32)
     let .Some(s6) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
-    assert(s6.renderer.bloom.mips.len() == 4u64)
+    assert(s6.renderer.bloom.mips.len() == 3u64)
     let _ = std.hot.try_box_put(h, move s6)
 
     assert(mango_web_destroy(h) == 1u32)
@@ -595,16 +595,16 @@ test "fletch_beta19 w5_p1 1280x720 unified DualKawaseBloomChain WebRtDesc re-ent
         mut v3t, mut tmd, mut tmt, mut tc, mut status,
     )
     assert(ok == 1u32)
-    assert(ehdr.rt_count == 11u32)
-    // Wave 45c: SSAO + contact shadows fused into DoF (12 -> 11 passes; OutputGrade writes RGBA8 rt_post_srgb).
+    // Wave 45d: 3-mip bloom (11 -> 9 passes; SSAO+DoF fused, rt_post_b skipped, OutputGrade writes RGBA8 rt_post_srgb).
+    assert(ehdr.rt_count == 9u32)
 
-    let dw: [u32; 4] = [640u32, 320u32, 160u32, 80u32]
-    let dh: [u32; 4] = [360u32, 180u32, 90u32, 45u32]
-    let down_slot: [u32; 4] = [0u32; 4]
-    let down_ord: [u32; 4] = [0u32; 4]
-    let up_ord: [u32; 3] = [0u32; 3]
-    let up_phys: [u32; 3] = [0u32; 3]
-    let up_pass: [u32; 3] = [0u32; 3]
+    let dw: [u32; 3] = [640u32, 320u32, 160u32]
+    let dh: [u32; 3] = [360u32, 180u32, 90u32]
+    let down_slot: [u32; 3] = [0u32; 3]
+    let down_ord: [u32; 3] = [0u32; 3]
+    let up_ord: [u32; 2] = [0u32; 2]
+    let up_phys: [u32; 2] = [0u32; 2]
+    let up_pass: [u32; 2] = [0u32; 2]
     let phys_cnt: u32 = 0u32
     let max_full_ord: u32 = 0u32
     let full_srgb_cnt: u32 = 0u32
@@ -629,14 +629,14 @@ test "fletch_beta19 w5_p1 1280x720 unified DualKawaseBloomChain WebRtDesc re-ent
             }
             if d.pad0 > max_full_ord { max_full_ord = d.pad0 }
         }
-        for mi in 0..4u64 {
+        for mi in 0..3u64 {
             if d.width == dw[mi] && d.height == dh[mi] {
                 assert(is_hdr)
                 if !is_reentry {
                     down_slot[mi] = phys
                     down_ord[mi] = d.pad0
                 } else {
-                    assert(mi < 3u64)
+                    assert(mi < 2u64)
                     up_phys[mi] = phys
                     up_pass[mi] = ps
                     up_ord[mi] = d.pad0
@@ -645,18 +645,18 @@ test "fletch_beta19 w5_p1 1280x720 unified DualKawaseBloomChain WebRtDesc re-ent
         }
     }
 
-    // Wave 45c: 3 full-res HDR RTs (rt_scene, rt_depth_snap, rt_post_a) + 1 RGBA8 rt_post_srgb + 4 bloom mips = 8 physical RTs; 0 full-res re-entries.
-    assert(phys_cnt == 8u32)
+    // Wave 45d: 3 full-res HDR RTs (rt_scene, rt_depth_snap, rt_post_a) + 1 RGBA8 rt_post_srgb + 3 bloom mips = 7 physical RTs; 0 full-res re-entries.
+    assert(phys_cnt == 7u32)
     assert(full_srgb_cnt == 1u32)
     assert(full_reentry_cnt == 0u32)
-    for mi in 0..4u64 { assert(down_slot[mi] > 0u32 && down_ord[mi] > 0u32) }
-    assert(down_ord[0] < down_ord[1] && down_ord[1] < down_ord[2] && down_ord[2] < down_ord[3])
-    for ui in 0..3u64 {
+    for mi in 0..3u64 { assert(down_slot[mi] > 0u32 && down_ord[mi] > 0u32) }
+    assert(down_ord[0] < down_ord[1] && down_ord[1] < down_ord[2])
+    for ui in 0..2u64 {
         assert(up_pass[ui] >= 17u32)
         assert(up_phys[ui] == down_slot[ui])
         assert(down_ord[ui] < up_ord[ui])
     }
-    assert(down_ord[3] < up_ord[2] && up_ord[2] < up_ord[1] && up_ord[1] < up_ord[0])
+    assert(down_ord[2] < up_ord[1] && up_ord[1] < up_ord[0])
     assert(up_ord[0] < max_full_ord)
 
     assert(mango_web_destroy(h) == 1u32)

@@ -901,8 +901,7 @@ priv fn needs_depth_snap_rt(cfg: RenderPipelineConfig, gap_count: u64) -> bool {
 priv fn desired_bloom_mips(cfg: RenderPipelineConfig) -> u32 {
     if !cfg.enable_hdr_postfx || !cfg.enable_bloom { return 0u32 }
     if cfg.width < 480u32 { return 2u32 }
-    if cfg.shadow_map_size <= 768u32 && cfg.width <= 960u32 { return 3u32 }
-    if cfg.width >= 640u32 { 4u32 } else { 2u32 }
+    if cfg.width >= 640u32 { 3u32 } else { 2u32 }
 }
 
 pub fn DioramaRenderer.sync_dynamic_rts(mut r: DioramaRenderer) needs { fletch_2d.Draw } {
@@ -1623,12 +1622,12 @@ priv fn render_frame_core(
         }
     }
 
-    // Optional 2-cascade CSM shadow pass (texel-snapped frustums prevent shimmer during scrolling; pcss_radius=0 uses fast PCF4/3x3!)
+    // Single-cascade texel-snapped shadow pass (cuts atlas 50% & drops unused Cascade 1 encoder!)
     if r.config.enable_csm {
         let csm = build_snapped_csm(
             r.palette.sun_dir,
             math.Vec3.new(cam_x, 1.4f32, 0.0f32),
-            5.8f32,
+            6.8f32,
             14.0f32,
             22.0f32,
             r.config.shadow_map_size,
@@ -1639,7 +1638,7 @@ priv fn render_frame_core(
         let lo = cam_x - 8.5f32
         let hi = cam_x + 8.5f32
         let skip_secondary_sh = r.config.shadow_map_size <= 768u32 || r.config.msaa_samples >= 4u32
-        fletch_3d.begin_shadow_cascade_3d(0u32, csm)
+        fletch_3d.begin_shadow_pass_3d(csm.cascade0)
         fletch_3d.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
         fletch_3d.draw_mesh_gpu(r.terrain.cliff_mesh_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
         if !skip_secondary_sh && should_cast_opaque_kit_shadow(r.stage.biome) {
@@ -1854,9 +1853,6 @@ priv fn render_frame_core(
         if r.handles.s_mango is .Some(mi) {
             draw_skinned_asset(bank.skinned[mi], math.Mat4.from_scale_rotation_translation(math.Vec3.new(pose.scale_x, pose.scale_y, pose.scale_x), hero_quat_from_pose(pose), math.Vec3.new(mx_sh, my_sh, pose.z_world)), fletch_core.WHITE, fletch_3d.Material3DExt.default())
         }
-        fletch_3d.end_shadow_pass_3d()
-        fletch_3d.begin_shadow_cascade_3d(1u32, csm)
-        fletch_3d.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
         fletch_3d.end_shadow_pass_3d()
     }
 

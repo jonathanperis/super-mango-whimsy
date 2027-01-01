@@ -990,6 +990,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       maxScale: 1.0,
       step: 0.05,
       minAdjustIntervalMs: mobileDevice ? 600 : 900,
+      warmupFrames: mobileDevice ? 15 : 30,
     });
     let cachedCanvasW = 1280;
     let cachedCanvasH = 720;
@@ -1440,7 +1441,11 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     }
 
     let inputCtrl = attachWebInputListeners(activeCanvas);
-    const hudRoot = !opts.startInStudio && disableOverlay ? document.getElementById('hud-root') : null;
+    const hudRoot = !opts.startInStudio && disableOverlay && !shotParam ? document.getElementById('hud-root') : null;
+    if (shotParam) {
+      const rawHud = document.getElementById('hud-root');
+      if (rawHud) rawHud.style.display = 'none';
+    }
     const savedSettings = initialSavedSettings;
     const currentSettings: Partial<GameSettings> & { touchMode?: TouchMode } = {
       timer: false,
@@ -2846,6 +2851,13 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         activeLevelCode = null;
         qa.stageId = norm;
         qa.biome = bi;
+        if (drsEnabled) {
+          drsGovernor.reset();
+          const sz = computeSize();
+          if (sz.w !== activeCanvas.width || sz.h !== activeCanvas.height) {
+            void applyResize(sz.w, sz.h);
+          }
+        }
         applyEffectiveLighting();
         void audio.setBiome(bi);
         audio.resetPlaybackState();
