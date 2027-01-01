@@ -635,9 +635,8 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   if (eff_aurora > 0.01 && h > -0.19) {
     let c1 = eval_silk_aurora(az, h, -0.045,  0.15, 2.6, 5.4,  0.26, 17.5, 0.55, t);
     let c2 = eval_silk_aurora(az, h,  0.025, -0.11, 2.2, 4.6, -0.22, 19.0, 3.15, t);
-    let c3 = eval_silk_aurora(az, h,  0.065,  0.08, 3.1, 6.2,  0.18, 16.5, 4.85, t);
     let mask_a = smoothstep(-0.19, -0.095, h);
-    col = col + (c1 * 0.86 + c2 * 0.64 + c3 * 0.34) * mask_a * eff_aurora;
+    col = col + (c1 * 0.96 + c2 * 0.78) * mask_a * eff_aurora;
   }
 
   if (eff_stars > 0.01 && h > -0.18) {
@@ -1367,6 +1366,9 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
     return vec4f(clamp(c0.rgb, vec3f(0.0), vec3f(65504.0)), c0.a);
   }
   let z0 = linearize_z(d0, params.z_near, params.z_far);
+  if (z0 > 54.0) {
+    return vec4f(clamp(c0.rgb, vec3f(0.0), vec3f(65504.0)), c0.a);
+  }
   let dz0 = z0 - params.focus_dist;
   let raw_coc = eval_coc(z0, params.focus_dist, params.near_range, params.far_range);
   let coc0 = select(raw_coc, smoothstep(0.16, 0.72, raw_coc), dz0 >= 0.0);
@@ -1420,8 +1422,8 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
 }
 "
 
-/// Fused Dual-Kawase bloom composite + Rec.2020 AgX Punchy tonemap + piecewise sRGB EOTF + split-tone + Wonder shimmer + vignette.
-/// NOTE: Every `sample_tex` / `sample_aux` call stays directly inside `shade` for `fletch_2d` MSL transpiler safety.
+/// Fused mist + 2-layer sunlit valley aerial haze + god-rays + Dual-Kawase bloom composite + Rec.2020 AgX Punchy tonemap + piecewise sRGB EOTF + split-tone + Wonder shimmer + vignette.
+/// NOTE: Every `sample_tex` / `sample_depth` / `sample_aux` call stays directly inside `shade` for `fletch_2d` MSL transpiler safety.
 pub const SMW_OUTPUT_GRADE_2D_WGSL: str = "struct Params {
   exposure: f32,
   saturation: f32,
@@ -1432,8 +1434,25 @@ pub const SMW_OUTPUT_GRADE_2D_WGSL: str = "struct Params {
   vignette_strength: f32,
   enable_vignette: f32,
   wonder_mix: f32,
+  gr_strength: f32,
+  sun_x: f32,
+  sun_y: f32,
+  focus_dist: f32,
+  z_near: f32,
+  z_far: f32,
+  haze_strength: f32,
+  mist_density: f32,
+  mist_start_ndc: f32,
   shadow_tint: vec3f,
   highlight_tint: vec3f,
+  shaft_tint: vec3f,
+  warm_haze: vec3f,
+  cool_haze: vec3f,
+}
+
+fn og_linearize_z(d: f32, zn: f32, zf: f32) -> f32 {
+  let dc = clamp(d, 0.0, 0.99995);
+  return (zn * zf) / max(zf - dc * (zf - zn), 0.001);
 }
 
 fn agx_poly(x: vec3f) -> vec3f {
@@ -1461,6 +1480,52 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   let k = px.x * 0.0;
   let src = sample_tex(uv);
   var hdr = clamp(src.rgb, vec3f(0.0), vec3f(65504.0));
+  let wm = clamp(params.wonder_mix, 0.0, 1.0);
+  if (params.mist_density > 0.001 || params.haze_strength > 0.001 || params.gr_strength > 0.001) {
+    let d0 = sample_depth(uv);
+    if (params.mist_density > 0.001) {
+      let m_dist = max(d0 - params.mist_start_ndc, 0.0);
+      let m_fog = clamp(1.0 - exp(-m_dist * params.mist_density), 0.0, 1.0);
+      hdr = max(mix(hdr, params.cool_haze, m_fog), vec3f(0.0));
+    }
+    if (params.haze_strength > 0.001 && d0 < 0.9995) {
+      let z_eye = og_linearize_z(d0, params.z_near, params.z_far);
+      let behind = z_eye - params.focus_dist;
+      if (behind > 1.2) {
+        let sky_y = 1.0 - uv.y;
+        let t_h = clamp((behind - 1.2) / 34.0, 0.0, 1.0);
+        let dist_curve = smoothstep(0.0, 0.24, t_h) * (0.42 + 0.58 * sqrt(t_h));
+        let valley_boost = mix(1.22, 0.36, smoothstep(0.08, 0.78, sky_y));
+        let haze_amt = clamp(dist_curve * valley_boost * params.haze_strength, 0.0, 0.52);
+        let h_warm_band = smoothstep(0.06, 0.34, sky_y) * (1.0 - smoothstep(0.36, 0.70, sky_y));
+        let sun_diag = 0.78 + 0.34 * smoothstep(0.10, 0.92, (1.0 - uv.x) * 0.56 + sky_y * 0.44);
+        let warm_mix = clamp(h_warm_band * sun_diag * (0.50 - 0.16 * t_h), 0.0, 0.54);
+        let cool_c = mix(params.cool_haze, vec3f(0.055, 0.095, 0.24), wm * 0.72);
+        let warm_c = mix(params.warm_haze, vec3f(0.14, 0.11, 0.30), wm * 0.72);
+        let layered = mix(cool_c, warm_c, warm_mix);
+        hdr = mix(hdr, layered, haze_amt);
+      }
+    }
+    let day_gate = params.gr_strength * (1.0 - smoothstep(0.0, 0.85, wm));
+    if (day_gate > 0.001 && uv.y <= 0.78) {
+      let sun = vec2f(params.sun_x, params.sun_y);
+      let step_uv = (sun - uv) * 0.1666667;
+      var vis = 0.0;
+      vis += select(0.0, 1.0, sample_depth(clamp(uv + step_uv * 1.0, vec2f(0.0), vec2f(1.0))) >= 0.998) * 0.95;
+      vis += select(0.0, 1.0, sample_depth(clamp(uv + step_uv * 2.0, vec2f(0.0), vec2f(1.0))) >= 0.998) * 0.80;
+      vis += select(0.0, 1.0, sample_depth(clamp(uv + step_uv * 3.0, vec2f(0.0), vec2f(1.0))) >= 0.998) * 0.65;
+      vis += select(0.0, 1.0, sample_depth(clamp(uv + step_uv * 4.0, vec2f(0.0), vec2f(1.0))) >= 0.998) * 0.50;
+      vis += select(0.0, 1.0, sample_depth(clamp(uv + step_uv * 5.0, vec2f(0.0), vec2f(1.0))) >= 0.998) * 0.35;
+      vis += select(0.0, 1.0, sample_depth(clamp(uv + step_uv * 6.0, vec2f(0.0), vec2f(1.0))) >= 0.998) * 0.20;
+      let dsun = length(uv - sun);
+      let scatter = exp(-dsun * 2.85);
+      let beam_ang = atan2(uv.y - sun.y, uv.x - sun.x);
+      let beam_mod = 0.68 + 0.32 * sin(beam_ang * 14.0 + frame.time * 0.25);
+      let upper = 1.0 - smoothstep(0.04, 0.74, uv.y);
+      let shaft = clamp((vis * 0.173913) * scatter * beam_mod * upper * day_gate * 1.55 * (0.30 + 0.70 * d0), 0.0, 0.17);
+      hdr = clamp(hdr + params.shaft_tint * shaft, vec3f(0.0), vec3f(65504.0));
+    }
+  }
   if (params.bloom_strength > 0.0001) {
     let h = vec2f(params.bloom_offset / max(frame.resolution.x, 1.0), params.bloom_offset / max(frame.resolution.y, 1.0));
     var bs = sample_aux(0, uv + vec2f(-h.x, -h.y)).rgb;
@@ -1469,7 +1534,6 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
     bs += sample_aux(0, uv + vec2f(h.x, h.y)).rgb;
     hdr = clamp(hdr + max(bs, vec3f(0.0)) * (params.bloom_strength * 0.25), vec3f(0.0), vec3f(65504.0));
   }
-  let wm = clamp(params.wonder_mix, 0.0, 1.0);
   let c = max(hdr * (params.exposure + wm * 0.03), vec3f(0.0));
   // Explicit scalar dot products for Linear sRGB -> Rec.2020 -> AgX Inset (5-target MSL/HLSL/GLSL safe)
   let r20 = vec3f(
@@ -1591,14 +1655,10 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
       if (!doneP) { uvP = uvP + tang * 1.5; dEndP = fxaa_luma(sample_tex(clamp(uvP, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneP = abs(dEndP) >= gradScaled; }
       if (!doneN) { uvN = uvN - tang * 2.0; dEndN = fxaa_luma(sample_tex(clamp(uvN, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneN = abs(dEndN) >= gradScaled; }
       if (!doneP) { uvP = uvP + tang * 2.0; dEndP = fxaa_luma(sample_tex(clamp(uvP, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneP = abs(dEndP) >= gradScaled; }
-      if (!doneN) { uvN = uvN - tang * 2.0; dEndN = fxaa_luma(sample_tex(clamp(uvN, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneN = abs(dEndN) >= gradScaled; }
-      if (!doneP) { uvP = uvP + tang * 2.0; dEndP = fxaa_luma(sample_tex(clamp(uvP, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneP = abs(dEndP) >= gradScaled; }
-      if (!doneN) { uvN = uvN - tang * 2.0; dEndN = fxaa_luma(sample_tex(clamp(uvN, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneN = abs(dEndN) >= gradScaled; }
-      if (!doneP) { uvP = uvP + tang * 2.0; dEndP = fxaa_luma(sample_tex(clamp(uvP, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneP = abs(dEndP) >= gradScaled; }
+      if (!doneN) { uvN = uvN - tang * 2.5; dEndN = fxaa_luma(sample_tex(clamp(uvN, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneN = abs(dEndN) >= gradScaled; }
+      if (!doneP) { uvP = uvP + tang * 2.5; dEndP = fxaa_luma(sample_tex(clamp(uvP, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneP = abs(dEndP) >= gradScaled; }
       if (!doneN) { uvN = uvN - tang * 4.0; dEndN = fxaa_luma(sample_tex(clamp(uvN, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneN = abs(dEndN) >= gradScaled; }
       if (!doneP) { uvP = uvP + tang * 4.0; dEndP = fxaa_luma(sample_tex(clamp(uvP, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneP = abs(dEndP) >= gradScaled; }
-      if (!doneN) { uvN = uvN - tang * 8.0; dEndN = fxaa_luma(sample_tex(clamp(uvN, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneN = abs(dEndN) >= gradScaled; }
-      if (!doneP) { uvP = uvP + tang * 8.0; dEndP = fxaa_luma(sample_tex(clamp(uvP, vec2f(0.0), vec2f(1.0))).rgb) - lEdge; doneP = abs(dEndP) >= gradScaled; }
       let distN = max(0.0, select(uv.y - uvN.y, uv.x - uvN.x, isH));
       let distP = max(0.0, select(uvP.y - uv.y, uvP.x - uv.x, isH));
       let spanLen = max(distN + distP, 0.0001);
@@ -1959,8 +2019,20 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
         let _ = fletch_2d.set_shader_f32(bank.output_grade_2d, "vignette_strength", vig)
         let _ = fletch_2d.set_shader_f32(bank.output_grade_2d, "enable_vignette", 1.0f32)
         let _ = fletch_2d.set_shader_f32(bank.output_grade_2d, "wonder_mix", 0.0f32)
+        let _ = fletch_2d.set_shader_f32(bank.output_grade_2d, "gr_strength", pal.sun_shaft_opacity)
+        let _ = fletch_2d.set_shader_f32(bank.output_grade_2d, "sun_x", 0.14f32)
+        let _ = fletch_2d.set_shader_f32(bank.output_grade_2d, "sun_y", -0.04f32)
+        let _ = fletch_2d.set_shader_f32(bank.output_grade_2d, "focus_dist", 15.6f32)
+        let _ = fletch_2d.set_shader_f32(bank.output_grade_2d, "z_near", 0.2f32)
+        let _ = fletch_2d.set_shader_f32(bank.output_grade_2d, "z_far", 90.0f32)
+        let _ = fletch_2d.set_shader_f32(bank.output_grade_2d, "haze_strength", 0.20f32)
+        let _ = fletch_2d.set_shader_f32(bank.output_grade_2d, "mist_density", 0.0f32)
+        let _ = fletch_2d.set_shader_f32(bank.output_grade_2d, "mist_start_ndc", 0.99f32)
         let _ = fletch_2d.set_shader_vec3(bank.output_grade_2d, "shadow_tint", math.Vec3.new(0.97f32, 0.98f32, 1.03f32))
         let _ = fletch_2d.set_shader_vec3(bank.output_grade_2d, "highlight_tint", math.Vec3.new(1.02f32, 1.00f32, 0.96f32))
+        let _ = fletch_2d.set_shader_vec3(bank.output_grade_2d, "shaft_tint", math.Vec3.new(pal.sun_shaft_color.x, pal.sun_shaft_color.y, pal.sun_shaft_color.z))
+        let _ = fletch_2d.set_shader_vec3(bank.output_grade_2d, "warm_haze", math.Vec3.new(1.0f32, 0.90f32, 0.72f32))
+        let _ = fletch_2d.set_shader_vec3(bank.output_grade_2d, "cool_haze", math.Vec3.new(0.62f32, 0.80f32, 0.96f32))
     }
     if !bank.fxaa_cas_2d.is_none() {
         let _ = fletch_2d.set_shader_f32(bank.fxaa_cas_2d, "edge_threshold", 0.0625f32)

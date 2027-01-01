@@ -85,6 +85,7 @@ pub struct DioramaRenderer {
     pub rt_depth_snap: fletch_core.RenderTextureId
     pub rt_post_a: fletch_core.RenderTextureId
     pub rt_post_b: fletch_core.RenderTextureId
+    pub rt_post_srgb: fletch_core.RenderTextureId
     pub rt_post_extra: Vec<fletch_core.RenderTextureId>
     pub bloom: fletch_2d.DualKawaseBloomChain
     pub last_extra_light_count: u64
@@ -835,14 +836,16 @@ priv fn linear_to_srgb_byte(v: f64) -> u8 {
     std.num.clamp(std.f64.floor(s * 255.0 + 0.5).to_i32(), 0i32, 255i32).to_u8()
 }
 
-pub fn build_extra_lights_for_focus(mgr: view mango_core.LocalLightManager, focus_x: f64) -> (fletch_3d.ExtraLights3D, u64) {
+pub fn build_extra_lights_for_focus_budget(mgr: view mango_core.LocalLightManager, focus_x: f64, max_lights: u64) -> (fletch_3d.ExtraLights3D, u64) {
     let refs = mgr.select_nearest_12(focus_x)
     let extra = fletch_3d.ExtraLights3D.empty()
     let count: u64 = 0u64
     for i in 0..refs.len() {
+        if count >= max_lights { break }
         let r: view mango_core.CulledLightRef = refs[i]
         if r.light_idx < mgr.lights.len() {
             let l: view mango_core.InternalLocalLight = mgr.lights[r.light_idx]
+            if std.f64.abs(l.x - focus_x) > 10.5 + l.radius { continue }
             let col = fletch_core.Rgba.rgb(
                 linear_to_srgb_byte(l.r),
                 linear_to_srgb_byte(l.g),
@@ -855,6 +858,10 @@ pub fn build_extra_lights_for_focus(mgr: view mango_core.LocalLightManager, focu
         }
     }
     (extra, count)
+}
+
+pub fn build_extra_lights_for_focus(mgr: view mango_core.LocalLightManager, focus_x: f64) -> (fletch_3d.ExtraLights3D, u64) {
+    build_extra_lights_for_focus_budget(mgr, focus_x, 6u64)
 }
 
 pub fn interaction_field_to_image(field: view mango_core.WorldInteractionField) -> image.Image {
@@ -1007,12 +1014,14 @@ pub fn DioramaRenderer.create_ex(config: RenderPipelineConfig, move stage: Stage
     } else {
         fletch_core.RenderTextureId.NONE
     }
+    let rt_post_srgb = if config.enable_hdr_postfx {
+        fletch_2d.load_render_texture(config.width, config.height)
+    } else {
+        fletch_core.RenderTextureId.NONE
+    }
     let rt_post_extra: Vec<fletch_core.RenderTextureId> = []
     if config.enable_hdr_postfx && config.use_unique_post_rts {
-        // Max 6 unique Web post targets after FXAA before CAS: SSAO(a), Mist(b), GodRays/Haze(0), DoF(1), OutputGrade(2), FXAA(3)
-        rt_post_extra.push(fletch_2d.load_render_texture_hdr(config.width, config.height, 1u32))
-        rt_post_extra.push(fletch_2d.load_render_texture_hdr(config.width, config.height, 1u32))
-        rt_post_extra.push(fletch_2d.load_render_texture(config.width, config.height))
+        // One dedicated RGBA8 target for Studio sub-rect FXAA (HDR passes use rt_post_a/b; OutputGrade uses rt_post_srgb).
         rt_post_extra.push(fletch_2d.load_render_texture(config.width, config.height))
     }
     let sky_dome_gpu = fletch_3d.load_mesh_gpu(build_sky_dome_mesh(68.0f32))
@@ -1048,6 +1057,7 @@ pub fn DioramaRenderer.create_ex(config: RenderPipelineConfig, move stage: Stage
         rt_depth_snap,
         rt_post_a,
         rt_post_b,
+        rt_post_srgb,
         rt_post_extra,
         bloom,
         last_extra_light_count: 0u64,
@@ -1274,7 +1284,8 @@ priv fn render_frame_core(
     let p_vy = if use_live { fw.char_state.vel.y.to_f64() } else { 0.0 }
     let p_spd = std.f64.hypot(p_vx, p_vy)
     r.interaction.stamp_player(mx3, my3, FLOOR_Z_CENTER.to_f64(), p_spd, p_vx, p_vy, step_fx.to_f64())
-    let (extra, extra_cnt) = build_extra_lights_for_focus(r.light_mgr, cam_x.to_f64())
+    let extra_budget: u64 = if r.stage.biome == .ObsidianKeep || r.stage.biome == .MagmaBasalt || r.stage.biome == .StarlightWhimsy { 8u64 } else { 6u64 }
+    let (extra, extra_cnt) = build_extra_lights_for_focus_budget(r.light_mgr, cam_x.to_f64(), extra_budget)
     r.last_extra_light_count = extra_cnt
 
     let use_hdr = r.config.enable_hdr_postfx && !r.rt_scene.is_none()
@@ -2255,6 +2266,10 @@ pub fn DioramaRenderer.unload(mut r: DioramaRenderer) needs { fletch_2d.Draw, fl
         let _ = fletch_2d.unload_render_texture(r.rt_post_b)
         r.rt_post_b = fletch_core.RenderTextureId.NONE
     }
+    if !r.rt_post_srgb.is_none() {
+        let _ = fletch_2d.unload_render_texture(r.rt_post_srgb)
+        r.rt_post_srgb = fletch_core.RenderTextureId.NONE
+    }
     for i in 0..r.rt_post_extra.len() {
         if !r.rt_post_extra[i].is_none() {
             let _ = fletch_2d.unload_render_texture(r.rt_post_extra[i])
@@ -2285,6 +2300,10 @@ pub fn DioramaRenderer.resize(mut r: DioramaRenderer, w: u32, h: u32) needs { fl
         let _ = fletch_2d.unload_render_texture(r.rt_post_b)
         r.rt_post_b = fletch_core.RenderTextureId.NONE
     }
+    if !r.rt_post_srgb.is_none() {
+        let _ = fletch_2d.unload_render_texture(r.rt_post_srgb)
+        r.rt_post_srgb = fletch_core.RenderTextureId.NONE
+    }
     for i in 0..r.rt_post_extra.len() {
         if !r.rt_post_extra[i].is_none() {
             let _ = fletch_2d.unload_render_texture(r.rt_post_extra[i])
@@ -2301,10 +2320,8 @@ pub fn DioramaRenderer.resize(mut r: DioramaRenderer, w: u32, h: u32) needs { fl
     }
     r.rt_post_a = fletch_2d.load_render_texture_hdr(w, h, 1u32)
     r.rt_post_b = fletch_2d.load_render_texture_hdr(w, h, 1u32)
+    r.rt_post_srgb = fletch_2d.load_render_texture(w, h)
     if r.config.use_unique_post_rts {
-        r.rt_post_extra.push(fletch_2d.load_render_texture_hdr(w, h, 1u32))
-        r.rt_post_extra.push(fletch_2d.load_render_texture_hdr(w, h, 1u32))
-        r.rt_post_extra.push(fletch_2d.load_render_texture(w, h))
         r.rt_post_extra.push(fletch_2d.load_render_texture(w, h))
     }
     let bloom_mips = desired_bloom_mips(r.config)

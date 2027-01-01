@@ -28,14 +28,13 @@ const CDP_PORT = PORT + 5200;
 const READY_TIMEOUT_MS = Number(opt('--timeout-ms', '90000'));
 
 function normalizeBaseUrl(rawUrl) {
-  const withSlash = rawUrl.endsWith('/') ? rawUrl : `${rawUrl}/`;
-  return withSlash.replace(/\/blood\/$/i, '/');
+  return rawUrl.endsWith('/') ? rawUrl : `${rawUrl}/`;
 }
 
 function resolveBloodUrl(baseUrl, backend) {
   const normalized = normalizeBaseUrl(baseUrl);
   const backendQuery = backend && backend !== 'auto' ? `?backend=${encodeURIComponent(backend)}` : '';
-  return `${normalized}blood/${backendQuery}`;
+  return `${normalized}${backendQuery}`;
 }
 
 if (!DIST_DIR && !LIVE_URL) {
