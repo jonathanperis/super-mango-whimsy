@@ -277,6 +277,7 @@ export class BloodWebAudio {
   private stageClearDucked = false;
   private volumes: Record<AudioVolumeChannel, number> = { ...DEFAULT_AUDIO_VOLUMES };
   private unlocked = false;
+  private resumeInFlight = false;
   private loadingBiome = -1;
   private biomeRetryAt = new Map<number, number>();
   private sfxLoading = false;
@@ -523,14 +524,28 @@ export class BloodWebAudio {
 
   private resumeAndKickoff(ctx: AudioContext): void {
     if (this.muted || !this.isContextResumable(ctx) || typeof ctx.resume !== 'function') return;
-    void ctx.resume()
-      .then(() => {
+    if (this.resumeInFlight) return;
+    this.resumeInFlight = true;
+    let p: Promise<void>;
+    try {
+      p = ctx.resume();
+    } catch {
+      this.resumeInFlight = false;
+      return;
+    }
+    void p.then(
+      () => {
+        this.resumeInFlight = false;
         if (!this.disposed && this.ctx?.state === 'running') {
           this.kickoffPendingAudio();
         }
-      })
-      .catch(() => {});
+      },
+      () => {
+        this.resumeInFlight = false;
+      },
+    );
     if (ctx.state === 'running') {
+      this.resumeInFlight = false;
       this.kickoffPendingAudio();
     }
   }
@@ -1752,6 +1767,7 @@ export class BloodWebAudio {
     }
     this.handleStateChange = null;
     this.pendingAutoBiome = -1;
+    this.resumeInFlight = false;
     this.unlocked = false;
   }
 }

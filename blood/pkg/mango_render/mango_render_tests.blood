@@ -4061,3 +4061,65 @@ test "wave45f_opaque_hsr_keep_shadow_and_mango_morph_sanitization" {
     assert kept_fish[6] == 1.0f32
 }
 
+test "wave46_canopy_bouncepad_cloud_seam_and_tapered_axe_smear" {
+    // 1. Grass shell span fades cleanly to zero along X edges and stays full in the center.
+    let shell_m = empty_mesh()
+    let raw_x0 = 8.33f32
+    let raw_x1 = 10.33f32
+    append_grass_shell_span(mut shell_m, raw_x0, raw_x1, 2.0f32, 0.0f32, 1.0f32, 40.0f32)
+    assert shell_m.vertices.len() > 0u64
+    let x_lo = raw_x0 + 0.08f32
+    let x_hi = raw_x1 - 0.08f32
+    let found_center_full = false
+    for vi in 0..shell_m.vertices.len() {
+        let v = shell_m.vertices[vi]
+        if std.f32.abs(v.pos.x - x_lo) < 0.001f32 || std.f32.abs(v.pos.x - x_hi) < 0.001f32 {
+            assert v.color.b == 0u8
+        }
+        if v.pos.x >= x_lo + 0.27f32 && v.pos.x <= x_hi - 0.27f32 && std.f32.abs(v.pos.z) < 0.25f32 && v.color.b >= 200u8 {
+            found_center_full = true
+        }
+    }
+    assert found_center_full
+
+    // 2. CloudMarble cap UVs are continuous across the j=3 -> j=4 shoulder bevel.
+    let cap_m = build_sculpted_cap_styled(8.33f32, 10.33f32, 2.0f32, 0.0f32, 1.0f32, 0.08f32, 0.24f32, 1.0f32, 0.22f32, 0.30f32, 300i32, .CloudMarble, fletch_core.WHITE)
+    let ring = sample_rounded_rect_ring(9.33f32, 0.0f32, 1.08f32, GRASS_CAP_HALF_Z, 0.24f32, 0.22f32, 0.22f32, 0.30f32)
+    let cols = ring.len()
+    let max_dv = 0.0f32
+    for ci in 0..cols {
+        let v3 = cap_m.vertices[3u64 * cols + ci].uv.y
+        let v4 = cap_m.vertices[4u64 * cols + ci].uv.y
+        let dv = std.f32.abs(v4 - v3)
+        if dv > max_dv { max_dv = dv }
+    }
+    assert max_dv < 0.08f32
+
+    // 3. Axe/pendulum motion smear is a single tapered 29x4 ribbon with soft zero-alpha edges and ends.
+    let smear_m = build_axe_smear_mesh()
+    assert smear_m.vertices.len() == 29u64 * 4u64
+    for ri in 0..4u64 {
+        assert smear_m.vertices[ri].color.a == 0u8
+        assert smear_m.vertices[28u64 * 4u64 + ri].color.a == 0u8
+    }
+    for k in 0..29u64 {
+        assert smear_m.vertices[k * 4u64].color.a == 0u8
+        assert smear_m.vertices[k * 4u64 + 3u64].color.a == 0u8
+    }
+    assert smear_m.vertices[14u64 * 4u64 + 2u64].color.a >= 100u8
+
+    // 4. Unified bouncepad transform elevates onto terraces and breathes near hero.
+    let st = builtin_stage_1_1_visual()
+    st.platforms = [TerrainPlatformDesc { x_px: 144.0f32, tile_width: 3u32, tile_height: 2u32, is_pillar: false, material_code: 0u8 }]
+    let bp = StageBouncepadDesc { x_px: 168.0f32, is_medium: false, is_high: false, pad_type: 1u8, uid_hash: 0u64, parent_uid_hash: 0u64, has_track: false }
+    let no_timers: [f32; 0] = []
+    let fw_empty = mango_core.MangoFletchWorld.new_empty(4u32)
+    let floor_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
+    let terr_y = mango_core.wy(mango_core.platform_top_y(2.0)).to_f32()
+    let (bx, m_peak) = compute_bouncepad_transform(st, bp, 0u64, no_timers, mango_core.wx(192.0).to_f32(), 0.3020755f32, false, fw_empty, 0.0f32)
+    let (_bx2, m_far) = compute_bouncepad_transform(st, bp, 0u64, no_timers, bx + 10.0f32, 0.3020755f32, false, fw_empty, 0.0f32)
+    assert m_peak.w_axis.y > floor_y + 0.5f32
+    assert std.f32.abs(m_peak.w_axis.y - terr_y) < 0.01f32
+    assert m_peak.y_axis.y > m_far.y_axis.y + 0.04f32
+}
+

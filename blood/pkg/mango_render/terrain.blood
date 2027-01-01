@@ -482,7 +482,7 @@ pub fn build_sculpted_cap_styled(
                        else if j == 6u64 { top_y - 0.044f32 - drop * 0.84f32 }
                        else if j == 7u64 { top_y - 0.044f32 - drop }
                        else { top_y - 0.044f32 - drop * (if is_basalt { 0.92f32 } else { 0.86f32 }) }
-            let v_uv = wz_p * 0.42f32 + (if j >= 4u64 { (top_y - wy_p) * 0.42f32 } else { 0.0f32 })
+            let v_uv = wz_p * 0.42f32 + std.f32.max(0.0f32, top_y - wy_p) * 0.42f32
             verts.push(fletch_3d.Vertex3D.new(
                 math.Vec3.new(wx_p, wy_p, wz_p),
                 math.Vec3.Y,
@@ -960,14 +960,38 @@ priv fn append_ao_pad(mut m: fletch_3d.Mesh3D, cx: f32, y: f32, cz: f32, rx: f32
 priv fn append_grass_shell_span(mut m: fletch_3d.Mesh3D, raw_x0: f32, raw_x1: f32, top_y: f32, zc: f32, sz: f32, world_w3d: f32) {
     let x0 = std.f32.max(raw_x0, -3.0f32)
     let x1 = std.f32.min(raw_x1, world_w3d + 3.0f32)
-    if x1 - x0 < 0.25f32 { return }
+    let x_lo = x0 + 0.08f32
+    let x_hi = x1 - 0.08f32
+    let span_x = x_hi - x_lo
+    if span_x < 0.12f32 { return }
+    let x_fade = std.f32.min(0.28f32, span_x * 0.34f32)
+    let xs: Vec<f32> = []
+    xs.push(x_lo)
+    xs.push(x_lo + x_fade * 0.5f32)
+    let inner_lo = x_lo + x_fade
+    let inner_hi = x_hi - x_fade
+    xs.push(inner_lo)
+    let inner_span = inner_hi - inner_lo
+    if inner_span > 0.02f32 {
+        let inner_segs: u64 = std.num.clamp((inner_span / 1.4f32).to_u64(), 1u64, 14u64)
+        for ix in 1..inner_segs {
+            let uf = ix.to_f32() / inner_segs.to_f32()
+            xs.push(lerp_f32(inner_lo, inner_hi, uf))
+        }
+        xs.push(inner_hi)
+    }
+    xs.push(x_hi - x_fade * 0.5f32)
+    xs.push(x_hi)
+    let cols = xs.len()
+    let seg_x = cols - 1u64
+    let cx = (raw_x0 + raw_x1) * 0.5f32
+    let hx = std.f32.max(0.24f32, (raw_x1 - raw_x0) * 0.5f32 + 0.08f32)
     let heights: [f32; 3] = [0.010f32, 0.025f32, 0.044f32]
     let shell_ts: [f32; 3] = [0.28f32, 0.62f32, 1.00f32]
     let max_z: f32 = 0.750f32
     let seg_z: u64 = 8u64
-    let seg_x: u64 = std.num.clamp(((x1 - x0) / 1.5f32).to_u64(), 2u64, 16u64)
-    let cols = seg_x + 1u64
     let rows = seg_z + 1u64
+    let x_fade_den = std.f32.max(0.04f32, x_fade)
     for li in 0..3u64 {
         let h = heights[li]
         let st_u8 = clamp_u8_f32(shell_ts[li] * 255.0f32)
@@ -977,14 +1001,19 @@ priv fn append_grass_shell_span(mut m: fletch_3d.Mesh3D, raw_x0: f32, raw_x1: f3
             let gz = (vf * 2.0f32 - 1.0f32) * max_z
             let y_surf = top_y - GRASS_CAP_TOP_OFFSET + sample_grass_cap_local_top_y(gz)
             let edge_taper = 1.0f32 - std.f32.clamp((std.f32.abs(gz) - 0.56f32) / 0.16f32, 0.0f32, 1.0f32) * 0.24f32
-            let rim_fade = 1.0f32 - smoothstep_f32(0.76f32, 1.0f32, std.f32.abs(gz / max_z))
-            let vcol = fletch_core.Rgba.new(st_u8, clamp_u8_f32(edge_taper * 255.0f32), clamp_u8_f32(rim_fade * 255.0f32), 255u8)
+            let rim_fade_z = 1.0f32 - smoothstep_f32(0.76f32, 1.0f32, std.f32.abs(gz / max_z))
+            let wz_p = zc + gz * sz
             for ix in 0..cols {
-                let uf = ix.to_f32() / seg_x.to_f32()
-                let wx_p = lerp_f32(x0 + 0.08f32, x1 - 0.08f32, uf)
-                let wz_p = zc + gz * sz
+                let wx_p = xs[ix]
+                let dist_x = std.f32.min(wx_p - x_lo, x_hi - wx_p)
+                let rim_fade_x = smoothstep_f32(0.0f32, x_fade_den, dist_x)
+                let rim_fade = rim_fade_z * rim_fade_x
+                let rx_t = smoothstep_f32(hx - 0.16f32, hx, std.f32.abs(wx_p - cx))
+                let roll_x = 0.016f32 * rx_t * rx_t
+                let eff_taper = edge_taper * (0.45f32 + 0.55f32 * rim_fade_x)
+                let vcol = fletch_core.Rgba.new(st_u8, clamp_u8_f32(eff_taper * 255.0f32), clamp_u8_f32(rim_fade * 255.0f32), 255u8)
                 m.vertices.push(fletch_3d.Vertex3D.new(
-                    math.Vec3.new(wx_p, y_surf + h * edge_taper, wz_p),
+                    math.Vec3.new(wx_p, (y_surf - roll_x) + h * eff_taper, wz_p),
                     math.Vec3.Y,
                     math.Vec2.new(wx_p * 0.42f32, wz_p * 0.42f32),
                     vcol,

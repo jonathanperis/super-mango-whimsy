@@ -708,4 +708,73 @@ describe('BloodWebAudio PR #30 parity', () => {
       globalThis.fetch = prevFetch;
     }
   });
+
+  test('Wave 46: prewarm builds AudioContext once with zero fetches/resumes and duplicate unlock dedupes resume()', async () => {
+    const env = createMockAudioEnv();
+    const stateListeners = new Set<() => void>();
+    let ctorCount = 0;
+    let resumeCalls = 0;
+    let resolveResume!: () => void;
+    class PrewarmDedupeAudioContext extends env.MockAudioContext {
+      constructor() {
+        super();
+        this.state = 'suspended';
+        ctorCount += 1;
+      }
+      addEventListener(name: string, fn: () => void) {
+        if (name === 'statechange') stateListeners.add(fn);
+      }
+      removeEventListener(name: string, fn: () => void) {
+        if (name === 'statechange') stateListeners.delete(fn);
+      }
+      override resume(): Promise<void> {
+        resumeCalls += 1;
+        return new Promise<void>((resolve) => {
+          resolveResume = () => {
+            this.state = 'running';
+            for (const fn of stateListeners) fn();
+            resolve();
+          };
+        });
+      }
+    }
+
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const prevFetch = globalThis.fetch;
+    (globalThis as { window?: unknown }).window = { AudioContext: PrewarmDedupeAudioContext };
+    globalThis.fetch = (async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 })) as unknown as typeof fetch;
+    try {
+      const audio = new BloodWebAudio('./');
+      audio.prewarm();
+      expect(ctorCount).toBe(1);
+      expect(resumeCalls).toBe(0);
+      expect(env.getFetchCalls()).toBe(0);
+      expect(audio.getDiagnostics().unlocked).toBe(false);
+      expect(audio.getDiagnostics().state).toBe('suspended');
+      expect(audio.getDiagnostics().activeStemCount).toBe(0);
+      expect(audio.getDiagnostics().sfxLoadedCount).toBe(0);
+
+      // Simulate capture-phase + bubble-phase keydown firing unlock() twice synchronously
+      audio.unlock(0, true);
+      audio.unlock(0, true);
+      expect(ctorCount).toBe(1);
+      expect(resumeCalls).toBe(1);
+
+      resolveResume();
+      await new Promise((r) => setTimeout(r, 80));
+      const diag = audio.getDiagnostics();
+      expect(diag.unlocked).toBe(true);
+      expect(diag.state).toBe('running');
+      expect(diag.activeBiome).toBe(0);
+      expect(diag.activeStemCount).toBe(3);
+      expect(diag.hasAmbience).toBe(true);
+      expect(diag.sfxLoadedCount).toBeGreaterThan(0);
+
+      audio.dispose();
+      expect(stateListeners.size).toBe(0);
+    } finally {
+      (globalThis as { window?: unknown }).window = prevWindow;
+      globalThis.fetch = prevFetch;
+    }
+  });
 });

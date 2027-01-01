@@ -31,7 +31,10 @@ SIZE = 512
 # ---------------------------------------------------------------------------
 
 def _smoothstep(e0: float, e1: float, x: np.ndarray) -> np.ndarray:
-    t = np.clip((x - e0) / max(e1 - e0, 1e-8), 0.0, 1.0)
+    if e0 > e1:
+        t = np.clip((e0 - x) / max(e0 - e1, 1e-8), 0.0, 1.0)
+    else:
+        t = np.clip((x - e0) / max(e1 - e0, 1e-8), 0.0, 1.0)
     return t * t * (3.0 - 2.0 * t)
 
 
