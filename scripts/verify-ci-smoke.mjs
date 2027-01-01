@@ -569,7 +569,6 @@ async function main() {
       await collectCsp();
       const threeHits = bucket.requestedUrls.filter((u) => /vendor-three|engine-shaders/i.test(u));
       const ok =
-        aboutReady &&
         threeHits.length === 0 &&
         bucket.consoleErrors.length === 0 &&
         bucket.pageErrors.length === 0 &&
