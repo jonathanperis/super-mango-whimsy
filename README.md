@@ -1,4 +1,4 @@
-# Super Mango Whimsy — v1.0.0 (Pure Blood + Fletch Edition)
+# Super Mango Whimsy — Pure Blood + Fletch Edition
 
 [![Deploy to GitHub Pages](https://github.com/jonathanperis/super-mango-whimsy/actions/workflows/deploy.yml/badge.svg)](https://github.com/jonathanperis/super-mango-whimsy/actions/workflows/deploy.yml)
 [![Build & Release Native Blood Editions](https://github.com/jonathanperis/super-mango-whimsy/actions/workflows/steam-build.yml/badge.svg)](https://github.com/jonathanperis/super-mango-whimsy/actions/workflows/steam-build.yml)

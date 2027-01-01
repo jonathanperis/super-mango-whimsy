@@ -452,10 +452,14 @@ jobs:
             sha256sum mango-native-linux.tar.gz mango-native-macos.tar.gz mango-native-windows.zip > SHA256SUMS.txt
             cat SHA256SUMS.txt
           )
-          if gh release view "$TAG_NAME" --repo "$GH_REPO" >/dev/null 2>&1; then
+          IS_DRAFT="$(gh release view "$TAG_NAME" --repo "$GH_REPO" --json isDraft --jq .isDraft 2>/dev/null || echo "missing")"
+          if [ "$IS_DRAFT" = "true" ]; then
             gh release upload "$TAG_NAME" release-assets/* --repo "$GH_REPO" --clobber
-          else
+            gh release edit "$TAG_NAME" --repo "$GH_REPO" --draft=false
+          elif [ "$IS_DRAFT" = "missing" ]; then
             gh release create "$TAG_NAME" release-assets/* --repo "$GH_REPO" --title "Super Mango Whimsy ${TAG_NAME}" --generate-notes
+          else
+            echo "Release ${TAG_NAME} is already published (immutable); skipping asset upload."
           fi
 
   steam-upload:
