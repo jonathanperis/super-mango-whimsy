@@ -15,8 +15,7 @@
    - `STEAM_CONFIG_VDF`: base64/text `config.vdf` generated via `steamcmd` Steam Guard login
    - Optional macOS signing & notarization (`mango_mac` `.app` bundle): `APPLE_CERT_P12`, `APPLE_CERT_PASSWORD`, `APPLE_SIGN_IDENTITY`, `APPLE_NOTARY_APPLE_ID`, `APPLE_NOTARY_TEAM_ID`, `APPLE_NOTARY_PASSWORD`
    - Optional Windows Authenticode signing (`mango_win.exe`): `WIN_CERT_PFX`, `WIN_CERT_PASSWORD`
-4. Trigger `.github/workflows/steam-build.yml` manually via `workflow_dispatch` (or push tag `v1.0.0`).
-   - Pass `runtime=electron` (default) to upload `steam-{linux,win,macos}-unpacked`, or `runtime=native` to upload the native Blood artifacts (`mango-native-{linux,macos,windows}` including `Super Mango Whimsy.app`).
+4. Trigger `.github/workflows/steam-build.yml` manually via `workflow_dispatch` (or push tag `v1.0.0`) to build and upload the native Blood artifacts (`mango-native-{linux,macos,windows}` including `Super Mango Whimsy.app`).
    - For packaged native launches, set `MANGO_STEAM_APP_ID=<PRODUCTION_APPID>` and `MANGO_PACKAGED=1` so `SteamAPI_RestartAppIfNecessary` enforces ownership and disables mock Workshop seeding when online.
    - Note: this workflow never runs on pushes to `main`, conserving private GitHub Actions minutes.
 5. Publish your **Coming Soon** store page at least **14 days** before launch.
@@ -85,9 +84,9 @@ Enter these exact API names inside **Steamworks -> Stats & Achievements -> Achie
 ## 6. Steam Deck Verified Hardware Checklist
 
 - [ ] Controller glyphs auto-switch to Steam Deck icons (`getControllerType() === 'SteamDeckController'`)
-- [ ] `Shift+Tab` Steam Overlay renders smoothly via `electronEnableSteamOverlay()`
+- [ ] `Shift+Tab` Steam Overlay renders smoothly in native Steamworks builds
 - [ ] Floating on-screen keyboard (`showFloatingGamepadTextInput`) opens on stage name & Workshop description inputs
 - [ ] Full-Screen Play Mode (`F11` / Play button) runs at steady 1280×800 / 60 fps
-- [ ] Sleep / Resume restores WebGL2 context and audio cleanly with zero crash
+- [ ] Sleep / Resume restores GPU graphics context and audio cleanly with zero crash
 - [ ] Offline Workshop playback loads cached subscribed stages without network
-- [ ] Zero external donation or web links visible in Steam mode (`dist-steam/`)
+- [ ] Zero external donation or web links visible in packaged Steam builds (`MANGO_PACKAGED=1`)

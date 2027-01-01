@@ -59,8 +59,8 @@ export interface SavePackOptions {
 }
 
 /**
- * Normalize an arbitrary raw input into a valid `CoursePack` with 1..5 normalized stages,
- * auto-filled `P-1`..`P-5` phaseCodes when missing/empty, and sanitized metadata/timestamps.
+ * Normalize an arbitrary raw input into a valid `CoursePack` with 1..20 normalized stages,
+ * auto-filled `P-1`..`P-20` phaseCodes when missing/empty, and sanitized metadata/timestamps.
  */
 export function normalizeCoursePack(raw: unknown): CoursePack {
   const src = isPlainObject(raw) ? raw : {};

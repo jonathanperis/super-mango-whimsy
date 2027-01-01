@@ -37,7 +37,7 @@ export function renderShortcutsModal(modalBackdrop: HTMLElement, ctx: ShortcutsM
       <span class="smw-welcome-title">${ctx.sparklesIcon}<strong>Studio Pro Quick-Start</strong></span>
       <span class="smw-badge">Studio Pro</span>
     </div>
-    <p class="smw-welcome-desc">Compose multi-act courses in Prefabs, search live entities in Outline or Ctrl+K, and package 1-5 stages in Library -&gt; Course Packs.</p>
+    <p class="smw-welcome-desc">Compose multi-act courses in Prefabs, search live entities in Outline or Ctrl+K, and package 1-20 stages in Library -&gt; Course Packs.</p>
   `;
   const welcomeBtns = document.createElement('div');
   welcomeBtns.className = 'smw-welcome-actions';

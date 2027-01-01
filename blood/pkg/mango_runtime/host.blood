@@ -871,7 +871,6 @@ pub fn run_capture_1_1(
     renderer.render_frame(mut bank, mango_render.stage_1_1_goal_cam_x(), 1648.0, 188.0, 1.1f32, 0.0f32)
     let ok3 = save_png(tag, "${out_dir}/1_1_goal.png", snapshot())
 
-    let depth_copy_ok = renderer.last_depth_copy_ok
     let extra_lights = renderer.last_extra_light_count
     let shaders_loaded = renderer.shaders.loaded_count
     let frame_failed = last_failed()
@@ -903,7 +902,7 @@ pub fn run_capture_1_1(
     let fps = if avg_ms > 0.001 { 1000.0 / avg_ms } else { 0.0 }
     let encoders = encoder_count()
 
-    out_line(tag, "[${tag}] CAPTURE_1_1 pngs=${ok1},${ok2},${ok3} cold_start_ms=${cold_start_ms} glb_ms=${glb_ms} ktx2_ms=${ktx2_ms} audio_ms=${audio_ms} setup_ms=${setup_ms} min_ms=${frame_samples[0u64]} p50_ms=${frame_samples[30u64]} p95_ms=${frame_samples[57u64]} max_ms=${frame_samples[59u64]} avg_frame_ms=${avg_ms} render_ms=${render_avg_ms} present_ms=${present_avg_ms} fps=${fps} encoders=${encoders} frame_failed=${frame_failed} bench_failed=${last_failed()} shaders=${shaders_loaded}/11 depth_copy_ok=${depth_copy_ok} extra_lights=${extra_lights} models=${bank.models.len()} skinned=${bank.skinned.len()} textures=${bank.textures.len()} m_fail=${bank.model_load_failures} t_fail=${bank.tex_load_failures} audio_synced=${audio.synced_count} audio_fail=${audio.load_failures} last_err='${bank.last_load_error}'")
+    out_line(tag, "[${tag}] CAPTURE_1_1 pngs=${ok1},${ok2},${ok3} cold_start_ms=${cold_start_ms} glb_ms=${glb_ms} ktx2_ms=${ktx2_ms} audio_ms=${audio_ms} setup_ms=${setup_ms} min_ms=${frame_samples[0u64]} p50_ms=${frame_samples[30u64]} p95_ms=${frame_samples[57u64]} max_ms=${frame_samples[59u64]} avg_frame_ms=${avg_ms} render_ms=${render_avg_ms} present_ms=${present_avg_ms} fps=${fps} encoders=${encoders} frame_failed=${frame_failed} bench_failed=${last_failed()} shaders=${shaders_loaded}/11 extra_lights=${extra_lights} models=${bank.models.len()} skinned=${bank.skinned.len()} textures=${bank.textures.len()} m_fail=${bank.model_load_failures} t_fail=${bank.tex_load_failures} audio_synced=${audio.synced_count} audio_fail=${audio.load_failures} last_err='${bank.last_load_error}'")
     audio.unload(); renderer.unload(); bank.unload()
 }
 

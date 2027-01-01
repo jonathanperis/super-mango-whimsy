@@ -74,7 +74,6 @@ pub struct OpaqueChunkGpu {
 /// Consumes 3 draw calls per stage (`opaque_chunks` + `emissive_warm_gpu` + `emissive_cool_gpu`) plus shared
 /// orange fire flame, starburst goal halo, and ambient motes.
 pub struct BiomeKitGpu {
-    pub opaque_gpu: fletch_core.GpuMeshId
     pub opaque_chunks: Vec<OpaqueChunkGpu>
     pub emissive_warm_gpu: fletch_core.GpuMeshId
     pub emissive_cool_gpu: fletch_core.GpuMeshId
@@ -96,7 +95,6 @@ pub struct BiomeKitGpu {
     pub wind_ribbon_gpu: fletch_core.GpuMeshId
     pub orrery_rotor_gpu: fletch_core.GpuMeshId
     pub bridge_rope_gpu: fletch_core.GpuMeshId
-    pub fg_boughs_gpu: fletch_core.GpuMeshId
     pub comet_seg_gpu: fletch_core.GpuMeshId
     pub pinwheel_hubs: Vec<math.Vec3>
     pub orrery_hubs: Vec<math.Vec3>
@@ -107,7 +105,6 @@ pub struct BiomeKitGpu {
 
 pub fn BiomeKitGpu.empty() -> BiomeKitGpu {
     BiomeKitGpu {
-        opaque_gpu: fletch_core.GpuMeshId.NONE,
         opaque_chunks: [],
         emissive_warm_gpu: fletch_core.GpuMeshId.NONE,
         emissive_cool_gpu: fletch_core.GpuMeshId.NONE,
@@ -129,7 +126,6 @@ pub fn BiomeKitGpu.empty() -> BiomeKitGpu {
         wind_ribbon_gpu: fletch_core.GpuMeshId.NONE,
         orrery_rotor_gpu: fletch_core.GpuMeshId.NONE,
         bridge_rope_gpu: fletch_core.GpuMeshId.NONE,
-        fg_boughs_gpu: fletch_core.GpuMeshId.NONE,
         comet_seg_gpu: fletch_core.GpuMeshId.NONE,
         pinwheel_hubs: [],
         orrery_hubs: [],
@@ -140,7 +136,6 @@ pub fn BiomeKitGpu.empty() -> BiomeKitGpu {
 }
 
 pub fn BiomeKitGpu.unload(mut k: BiomeKitGpu) needs { fletch_3d.Draw3D } {
-    if !k.opaque_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.opaque_gpu); k.opaque_gpu = fletch_core.GpuMeshId.NONE }
     for ci in 0..k.opaque_chunks.len() {
         if !k.opaque_chunks[ci].gpu.is_none() {
             let _ = fletch_3d.unload_mesh_gpu(k.opaque_chunks[ci].gpu)
@@ -168,7 +163,6 @@ pub fn BiomeKitGpu.unload(mut k: BiomeKitGpu) needs { fletch_3d.Draw3D } {
     if !k.wind_ribbon_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.wind_ribbon_gpu); k.wind_ribbon_gpu = fletch_core.GpuMeshId.NONE }
     if !k.orrery_rotor_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.orrery_rotor_gpu); k.orrery_rotor_gpu = fletch_core.GpuMeshId.NONE }
     if !k.bridge_rope_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.bridge_rope_gpu); k.bridge_rope_gpu = fletch_core.GpuMeshId.NONE }
-    if !k.fg_boughs_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.fg_boughs_gpu); k.fg_boughs_gpu = fletch_core.GpuMeshId.NONE }
     if !k.comet_seg_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.comet_seg_gpu); k.comet_seg_gpu = fletch_core.GpuMeshId.NONE }
     k.pinwheel_hubs.clear()
     k.orrery_hubs.clear()

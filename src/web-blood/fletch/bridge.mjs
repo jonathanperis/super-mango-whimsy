@@ -83,18 +83,11 @@ function readSceneHdr(memory, ptr) {
   };
 }
 
-// Canvas2D fallback and mountFletchWeb live lazily in demos.mjs to keep bridge.mjs lean.
-
 export {
-  createAudioStreamer,
   WEB_INPUT_PACKET_EX_BYTES,
   attachWebInputListeners,
   createWebHostHelpers,
 } from "./host.mjs";
-
-export async function mountFletchWeb(opts) {
-  return (await import("./demos.mjs")).mountFletchWeb(opts);
-}
 
 const M15_MAX_V3 = 16384;
 const M15_MAX_I3 = 49152;
@@ -2456,119 +2449,6 @@ export async function createM15WebRenderer({
     renderPrepared: (...a) => active.renderPrepared(...a),
     render: (...a) => active.render(...a),
     dispose() { if (disposed) return; disposed = true; active.dispose(); },
-  };
-}
-
-export async function mountM15Web({
-  wasmUrl,
-  canvas,
-  width = 640,
-  height = 480,
-  preferredBackend = "auto",
-  allowSoftwareAdapter = false,
-  fallbackOnLost = true,
-  rebuildOnContextRestored = true,
-  onFallback = null,
-  onDeviceLost = null,
-  onUncapturedError = null,
-  onContextLost = null,
-  onContextRestored = null,
-  observeResize = false,
-  limits = null,
-  onBeforeRender = null,
-  onFrame = null,
-}) {
-  let targetUrl = wasmUrl;
-  if (typeof wasmUrl !== "string" || wasmUrl.length === 0) throw new Error("invalid wasmUrl");
-  if (typeof globalThis.location?.href === "string") {
-    const u = new URL(wasmUrl, globalThis.location.href);
-    if ((u.protocol !== "http:" && u.protocol !== "https:") || u.origin !== globalThis.location.origin) throw new Error(`refused wasm URL: ${u.href}`);
-    targetUrl = u.href;
-  } else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(wasmUrl) && !/^https?:/i.test(wasmUrl)) {
-    throw new Error(`refused wasm URL scheme: ${wasmUrl}`);
-  }
-  const res = await fetch(targetUrl);
-  if (!res.ok) throw new Error(`fetch ${wasmUrl} failed (${res.status})`);
-  const bytes = await res.arrayBuffer();
-  const { instance } = await WebAssembly.instantiate(bytes, {});
-  const e = instance.exports;
-  if (typeof e.__wasm_call_ctors === "function") e.__wasm_call_ctors();
-
-  const s = allocM15Scratch(e, limits);
-  let ro = null;
-  let backend = null;
-  const wrappedOnFallback = (ev) => {
-    if (ro && ev && ev.canvas) { ro.disconnect(); ro.observe(ev.canvas); }
-    if (typeof onFallback === "function") try { onFallback(ev); } catch {}
-  };
-  try {
-    backend = await createM15WebRenderer({
-      canvas, width, height, preferredBackend, allowSoftwareAdapter,
-      fallbackOnLost, onFallback: wrappedOnFallback, onDeviceLost, onUncapturedError,
-      onContextLost, onContextRestored,
-    });
-  } catch (err) {
-    freeM15Scratch(e, s);
-    throw err;
-  }
-
-  if (observeResize && typeof ResizeObserver === "function") {
-    ro = new ResizeObserver((entries) => {
-      const cr = entries && entries[0] && entries[0].contentRect;
-      if (cr && cr.width > 0 && cr.height > 0) {
-        backend.resize(cr.width, cr.height, (typeof window !== "undefined" && window.devicePixelRatio) || 1);
-      }
-    });
-    ro.observe(backend.canvas);
-  }
-
-  let tick = 0;
-  let rafId = 0;
-  let disposed = false;
-  function stepFrame() {
-    if (disposed) return;
-    try {
-      if (onBeforeRender) onBeforeRender(e, s, backend, tick >>> 0);
-      const out = backend.render(e, s, tick >>> 0);
-      if (out && onFrame) onFrame(out);
-    } catch (err) {
-      dispose();
-      throw err;
-    }
-    if (disposed) return;
-    tick = (tick + 1) >>> 0;
-    rafId = requestAnimationFrame(stepFrame);
-  }
-  const dispose = () => {
-    if (disposed) return;
-    disposed = true;
-    cancelAnimationFrame(rafId);
-    if (ro) { ro.disconnect(); ro = null; }
-    backend.dispose();
-    freeM15Scratch(e, s);
-  };
-  try {
-    stepFrame();
-  } catch (err) {
-    dispose();
-    throw err;
-  }
-
-  return {
-    get backend() { return backend.backend; },
-    get canvas() { return backend.canvas; },
-    get compressedTexMask() { return backend.compressedTexMask; },
-    isLost: () => backend.isLost(),
-    resize: (newW, newH, dpr = 1) => backend.resize(newW, newH, dpr),
-    syncMeshes: backend.syncMeshes,
-    syncCompressedTextures: backend.syncCompressedTextures,
-    syncShaders2D: backend.syncShaders2D,
-    syncShaders3D: backend.syncShaders3D,
-    setExt3D: backend.setExt3D,
-    setExt3DPalette: backend.setExt3DPalette,
-    syncTangents3D: backend.syncTangents3D,
-    syncSkins3D: backend.syncSkins3D,
-    dispose,
   };
 }
 

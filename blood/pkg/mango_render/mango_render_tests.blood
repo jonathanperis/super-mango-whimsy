@@ -1103,19 +1103,19 @@ test "PR59 W7 XY hub torus, W3 rose-lilac basalt, W4 vortex/corona, W1 Wonder & 
         let st6 = base
         st6.biome = .FrostbiteGlacier
         let k6 = build_biome_kit_gpu(st6)
-        assert (!k6.opaque_gpu.is_none() || k6.opaque_chunks.len() > 0u64) && !k6.platform_tile_gpu.is_none()
+        assert k6.opaque_chunks.len() > 0u64 && !k6.platform_tile_gpu.is_none()
         k6.unload()
 
         let st4 = builtin_stage_1_1_visual()
         st4.biome = .CloudspireSkyway
         let k4 = build_biome_kit_gpu(st4)
-        assert (!k4.opaque_gpu.is_none() || k4.opaque_chunks.len() > 0u64) && !k4.platform_tile_gpu.is_none()
+        assert k4.opaque_chunks.len() > 0u64 && !k4.platform_tile_gpu.is_none()
         k4.unload()
 
         let st7 = builtin_stage_1_1_visual()
         st7.biome = .StarlightWhimsy
         let k7 = build_biome_kit_gpu(st7)
-        assert (!k7.opaque_gpu.is_none() || k7.opaque_chunks.len() > 0u64) && !k7.platform_tile_gpu.is_none()
+        assert k7.opaque_chunks.len() > 0u64 && !k7.platform_tile_gpu.is_none()
         k7.unload()
     }
 }
@@ -1140,31 +1140,31 @@ test "PR60 billboard warmup, W1 turf B-floor formula, W4 HDR corona, W5 lancet/w
         let st3 = builtin_stage_1_1_visual()
         st3.biome = .MagmaBasalt
         let k3 = build_biome_kit_gpu(st3)
-        assert (!k3.opaque_gpu.is_none() || k3.opaque_chunks.len() > 0u64) && !k3.platform_tile_gpu.is_none()
+        assert k3.opaque_chunks.len() > 0u64 && !k3.platform_tile_gpu.is_none()
         k3.unload()
 
         let st4 = builtin_stage_1_1_visual()
         st4.biome = .CloudspireSkyway
         let k4 = build_biome_kit_gpu(st4)
-        assert (!k4.opaque_gpu.is_none() || k4.opaque_chunks.len() > 0u64) && !k4.platform_tile_gpu.is_none()
+        assert k4.opaque_chunks.len() > 0u64 && !k4.platform_tile_gpu.is_none()
         k4.unload()
 
         let st5 = builtin_stage_1_1_visual()
         st5.biome = .ObsidianKeep
         let k5 = build_biome_kit_gpu(st5)
-        assert (!k5.opaque_gpu.is_none() || k5.opaque_chunks.len() > 0u64) && !k5.platform_tile_gpu.is_none()
+        assert k5.opaque_chunks.len() > 0u64 && !k5.platform_tile_gpu.is_none()
         k5.unload()
 
         let st6 = builtin_stage_1_1_visual()
         st6.biome = .FrostbiteGlacier
         let k6 = build_biome_kit_gpu(st6)
-        assert (!k6.opaque_gpu.is_none() || k6.opaque_chunks.len() > 0u64) && !k6.platform_tile_gpu.is_none()
+        assert k6.opaque_chunks.len() > 0u64 && !k6.platform_tile_gpu.is_none()
         k6.unload()
 
         let st7 = builtin_stage_1_1_visual()
         st7.biome = .StarlightWhimsy
         let k7 = build_biome_kit_gpu(st7)
-        assert (!k7.opaque_gpu.is_none() || k7.opaque_chunks.len() > 0u64) && !k7.platform_tile_gpu.is_none()
+        assert k7.opaque_chunks.len() > 0u64 && !k7.platform_tile_gpu.is_none()
         k7.unload()
     }
 }
@@ -1332,16 +1332,12 @@ test "Wave 42a fused mist + FXAA/CAS + lazy rt_depth_snap + ping-pong post RTs" 
         }
         let r = DioramaRenderer.create(cfg, move st)
         assert r.rt_post_extra.len() == 0u64
-        assert r.rt_depth_snap.is_none()
         r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
-        assert !r.last_depth_copy_ok
         let st_gap = builtin_stage_1_1_visual()
         st_gap.biome = .CanopyGlade
         st_gap.floor_gaps_px = [720.0f32]
         r.reload_stage(move st_gap)
-        assert r.rt_depth_snap.is_none()
         r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
-        assert !r.last_depth_copy_ok
         r.unload()
         bank.unload()
     }
@@ -2231,15 +2227,15 @@ test "Wave 13c timber mill gable, log pile, axe cantilever, and ember bedrock la
     assert !bk_gap_has_fire_flame(st_base, mango_core.wx(720.0).to_f32(), mango_core.wx(752.0).to_f32())
     assert bk_find_nearest_spire_cx(st_rich, mango_core.wx(480.0).to_f32(), mango_core.wy(140.0).to_f32()) is .Some(_)
 
-    let op_b = bk_empty(); let ew_b = bk_empty(); let ec_b = bk_empty(); let au_b = bk_empty(); let fg_b = bk_empty()
+    let op_b = bk_empty(); let ew_b = bk_empty(); let ec_b = bk_empty(); let au_b = bk_empty()
     let el_b: Vec<mango_core.LocalLightInput> = []
     let gaps_b: [f32; 0] = []
-    bk_build_sunpetal_meadow(st_base, mut op_b, mut ew_b, mut ec_b, mut au_b, mut fg_b, mut el_b, mango_core.world_width_3d(4u32).to_f32(), 1.0f32, 1.02f32, gaps_b, 32.0f32)
+    bk_build_sunpetal_meadow(st_base, mut op_b, mut ew_b, mut ec_b, mut au_b, mut el_b, mango_core.world_width_3d(4u32).to_f32(), 1.0f32, 1.02f32, gaps_b, 32.0f32)
 
-    let op_r = bk_empty(); let ew_r = bk_empty(); let ec_r = bk_empty(); let au_r = bk_empty(); let fg_r = bk_empty()
+    let op_r = bk_empty(); let ew_r = bk_empty(); let ec_r = bk_empty(); let au_r = bk_empty()
     let el_r: Vec<mango_core.LocalLightInput> = []
     let gaps_r: [f32; 1] = [720.0f32]
-    bk_build_sunpetal_meadow(st_rich, mut op_r, mut ew_r, mut ec_r, mut au_r, mut fg_r, mut el_r, mango_core.world_width_3d(4u32).to_f32(), 1.0f32, 1.02f32, gaps_r, 32.0f32)
+    bk_build_sunpetal_meadow(st_rich, mut op_r, mut ew_r, mut ec_r, mut au_r, mut el_r, mango_core.world_width_3d(4u32).to_f32(), 1.0f32, 1.02f32, gaps_r, 32.0f32)
     assert op_r.vertices.len() > op_b.vertices.len()
     assert ew_r.vertices.len() > ew_b.vertices.len()
 }
@@ -2958,20 +2954,6 @@ test "wave33_wonder_shader_and_ribbons_gold_parity" {
     }
 }
 
-test "wave34_f19_zero_detached_fg_boughs" {
-    let st_meadow = builtin_stage_1_1_visual()
-    let st_canopy = builtin_stage_1_1_visual()
-    st_canopy.biome = .CanopyGlade
-    provide { fletch.Headless.Software(64u32, 36u32) } {
-        let k_meadow = build_biome_kit_gpu_ex(st_meadow, false)
-        assert k_meadow.fg_boughs_gpu.is_none()
-        k_meadow.unload()
-        let k_canopy = build_biome_kit_gpu_ex(st_canopy, false)
-        assert k_canopy.fg_boughs_gpu.is_none()
-        k_canopy.unload()
-    }
-}
-
 test "wave34_f20_goal_props_strictly_grounded" {
     let st = builtin_stage_1_1_visual()
     let floor_top = mango_core.wy(mango_core.FLOOR_Y).to_f32()
@@ -3467,9 +3449,12 @@ test "wave40_signoff_star_fit_mullions_roots_boulders" {
 test "wave41_signoff_floor_stars_spline_roots_moss_arch" {
     let gap_xs: [f32; 2] = [640.0f32, 1280.0f32]
     let gap_w: f32 = 120.0f32
-    assert bk_whimsy_floor_span_seed(0.0f32, gap_xs, gap_w) == 101i32
-    assert bk_whimsy_floor_span_seed(mango_core.wx(800.0).to_f32(), gap_xs, gap_w) == 118i32
-    assert bk_whimsy_floor_span_seed(mango_core.wx(1500.0).to_f32(), gap_xs, gap_w) == 135i32
+    let (seed0, _, _) = bk_whimsy_floor_span_bounds(0.0f32, 24.0f32, gap_xs, gap_w)
+    let (seed1, _, _) = bk_whimsy_floor_span_bounds(mango_core.wx(800.0).to_f32(), 24.0f32, gap_xs, gap_w)
+    let (seed2, _, _) = bk_whimsy_floor_span_bounds(mango_core.wx(1500.0).to_f32(), 24.0f32, gap_xs, gap_w)
+    assert seed0 == 101i32
+    assert seed1 == 118i32
+    assert seed2 == 135i32
 
     let cap_fz = FLOOR_Z_CENTER + GRASS_CAP_HALF_Z * FLOOR_SCALE_Z
     let floor_top = mango_core.wy(mango_core.FLOOR_Y).to_f32()
@@ -3992,14 +3977,12 @@ test "wave45e zero-pow shaders, single-pass rt_scene, apply_live_lighting water-
         cfg.height = 36u32
         cfg.enable_csm = false
         let r = DioramaRenderer.create(cfg, move st_magma)
-        assert r.rt_depth_snap.is_none()
         assert r.terrain.gap_centers_x.len() == 2u64
         r.interaction_force_upload = false
         r.apply_live_lighting(.AlpenglowSunset)
         assert r.interaction_force_upload
         assert r.terrain.gap_centers_x.len() == 2u64
         r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
-        assert !r.last_depth_copy_ok
 
         let st_canopy = builtin_stage_1_1_visual()
         st_canopy.biome = .CanopyGlade

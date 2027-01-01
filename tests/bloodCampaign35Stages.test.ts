@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { ALL_CAMPAIGN_STAGES } from '../src/level/worlds';
 
 const VALID_BIOMES = new Set([
   'sunpetal_meadow',
@@ -136,5 +137,45 @@ describe('PR34 Campaign 35-Stage Integrity', () => {
       .flatMap((s) => ((s.level.zones as Array<{ kind?: string }>) ?? []))
       .filter((z) => z.kind === 'starlight_nebula');
     expect(w7NebulaZones.length).toBeGreaterThanOrEqual(3);
+  });
+
+  test('campaign_stages.json.gz matches raw JSON byte-for-byte and stays fresh vs ALL_CAMPAIGN_STAGES', () => {
+    const rawBytes = new Uint8Array(fs.readFileSync(filePath));
+    const gzBytes = new Uint8Array(fs.readFileSync(`${filePath}.gz`));
+    expect(Buffer.compare(rawBytes, Bun.gunzipSync(gzBytes))).toBe(0);
+
+    const byId = new Map(stages.map((s) => [s.id, s.level]));
+    expect(ALL_CAMPAIGN_STAGES.length).toBe(35);
+    for (const src of ALL_CAMPAIGN_STAGES) {
+      const mappedId = src.id === '00_sandbox_01' ? 'w1_p5' : src.id;
+      const dst = byId.get(mappedId);
+      expect(dst).toBeDefined();
+      for (const k of [
+        'phaseCode',
+        'biome',
+        'screen_count',
+        'player_start_x',
+        'player_start_y',
+        'par_time',
+        'initial_hearts',
+        'name',
+      ] as const) {
+        expect(dst?.[k]).toEqual((src as unknown as Record<string, unknown>)[k]);
+      }
+      for (const k of [
+        'platforms',
+        'coins',
+        'spiders',
+        'jumping_spiders',
+        'float_platforms',
+        'p_switches',
+        'vines',
+        'zones',
+      ] as const) {
+        const srcLen = ((src as unknown as Record<string, unknown[]>)[k] ?? []).length;
+        const dstLen = ((dst as Record<string, unknown[]>)[k] ?? []).length;
+        expect(dstLen).toBe(srcLen);
+      }
+    }
   });
 });

@@ -312,7 +312,7 @@ export function renderCoursePacksTab(host: StudioModalHost, container: HTMLEleme
 
   const ensureNonEmpty = (): boolean => {
     if (state.draftPackStages.length === 0) {
-      host.setSavedToast('Add 1-5 stages first (or click Quick 3-Phase Pack)', 'warn');
+      host.setSavedToast('Add 1-20 stages first (or click Quick 3-Phase Pack)', 'warn');
       return false;
     }
     return true;
@@ -501,7 +501,7 @@ export function renderCoursePacksTab(host: StudioModalHost, container: HTMLEleme
   if (savedPacks.length === 0) {
     const emptySaved = document.createElement('div');
     emptySaved.className = 'smw-empty-state';
-    emptySaved.innerHTML = `<p>No saved Course Packs yet.</p><p>Build a 1-5 stage pack above and click <strong>Save Pack</strong>.</p>`;
+    emptySaved.innerHTML = `<p>No saved Course Packs yet.</p><p>Build a 1-20 stage pack above and click <strong>Save Pack</strong>.</p>`;
     savedSec.appendChild(emptySaved);
   } else {
     const savedList = document.createElement('div');

@@ -858,7 +858,7 @@ priv fn bk_canopy_woodland_arch(mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d
 }
 
 
-priv fn bk_build_sunpetal_meadow(stage: view StageVisualData, mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Mesh3D, mut em_cool: fletch_3d.Mesh3D, mut aurora: fletch_3d.Mesh3D, mut fg_boughs: fletch_3d.Mesh3D, mut extra_lights: Vec<mango_core.LocalLightInput>, world_w3d: f32, floor_top: f32, front_z: f32, gap_xs: [f32], gap_w: f32) {
+priv fn bk_build_sunpetal_meadow(stage: view StageVisualData, mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Mesh3D, mut em_cool: fletch_3d.Mesh3D, mut aurora: fletch_3d.Mesh3D, mut extra_lights: Vec<mango_core.LocalLightInput>, world_w3d: f32, floor_top: f32, front_z: f32, gap_xs: [f32], gap_w: f32) {
         // Belfry spires on tall terraces (tile_height >= 3); hanging roots belong exclusively to Canopy Glade
         for pi in 0..stage.platforms.len() {
             let pl = stage.platforms[pi]
@@ -1008,7 +1008,6 @@ priv fn bk_build_sunpetal_meadow(stage: view StageVisualData, mut op: fletch_3d.
         }
         // F19: detached floating overhead sky twigs intentionally omitted.
         let goal_x_f = if stage.has_last_star { mango_core.wx(stage.last_star.x_px.to_f64()).to_f32() } else { -999.0f32 }
-        let _ = fg_boughs
         // Wooden crate prop beside left bridge pillar + deeply recessed weathered mossy ashlar viaduct arch behind waterwheel
         let crate_a = fletch_core.Rgba.rgb(142u8, 96u8, 56u8)
         let crate_b = fletch_core.Rgba.rgb(184u8, 132u8, 82u8)
@@ -1120,7 +1119,7 @@ priv fn bk_build_sunpetal_meadow(stage: view StageVisualData, mut op: fletch_3d.
         }
 }
 
-priv fn bk_build_canopy_glade(stage: view StageVisualData, mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Mesh3D, mut em_cool: fletch_3d.Mesh3D, mut aurora: fletch_3d.Mesh3D, mut fg_boughs: fletch_3d.Mesh3D, world_w3d: f32, floor_top: f32, front_z: f32, gap_xs: [f32], gap_w: f32) {
+priv fn bk_build_canopy_glade(stage: view StageVisualData, mut op: fletch_3d.Mesh3D, mut em_warm: fletch_3d.Mesh3D, mut em_cool: fletch_3d.Mesh3D, mut aurora: fletch_3d.Mesh3D, world_w3d: f32, floor_top: f32, front_z: f32, gap_xs: [f32], gap_w: f32) {
         // Distant misty sage-emerald jungle grove with Y-fork trunks, buttress roots & hanging moss curtains
         let fx: f32 = -1.5f32
         let fi: i32 = 0i32
@@ -1216,7 +1215,6 @@ priv fn bk_build_canopy_glade(stage: view StageVisualData, mut op: fletch_3d.Mes
             }
         }
         // F19: detached floating overhead sky twigs intentionally omitted.
-        let _ = fg_boughs
         // Creeping woody cliff roots + moss cushions proud of Canopy cliff face (starts at lx=2.4 to clear PR #140 left cliff tuft)
         let root_xs: Vec<f32> = []
         let lx: f32 = 2.4f32
