@@ -1995,6 +1995,24 @@ pub fn ShaderBank.apply_water_gaps(bank: view ShaderBank, gap_xs: [f32]) needs {
     }
 }
 
+pub fn turf_clay_tint_for_palette(pal: view BiomeRenderPalette) -> math.Vec4 {
+    let is_meadow = pal.biome_id == "sunpetal_meadow"
+    let is_glacier = pal.biome_id == "frostbite_glacier"
+    let is_whimsy = pal.biome_id == "starlight_whimsy"
+    // Terrain vertex colors already multiply `pal.turf_tint` for Meadow/Canopy/Magma/Obsidian; avoid double-tinting!
+    if is_meadow {
+        math.Vec4.new(1.10f32, 0.96f32, 1.16f32, 1.0f32)
+    } else if pal.biome_id == "canopy_glade" {
+        math.Vec4.new(1.28f32, 0.96f32, 0.72f32, 1.0f32)
+    } else if pal.biome_id == "cloudspire_skyway" {
+        math.Vec4.new(1.18f32, 0.90f32, 1.55f32, 1.0f32)
+    } else if is_glacier || is_whimsy {
+        rgba_to_linear_vec4(pal.turf_tint)
+    } else {
+        math.Vec4.new(1.0f32, 1.0f32, 1.0f32, 1.0f32)
+    }
+}
+
 pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRenderPalette) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
     let no_gaps = math.Vec4.new(9999.0f32, 9999.0f32, 9999.0f32, 9999.0f32)
     if !bank.clay_strata.is_none() {
@@ -2028,18 +2046,7 @@ pub fn ShaderBank.apply_biome_palette(bank: view ShaderBank, pal: view BiomeRend
         let is_whimsy = pal.biome_id == "starlight_whimsy"
         let is_stone = pal.biome_id == "magma_basalt" || pal.biome_id == "obsidian_keep"
         let biome_kind: f32 = if is_glacier { 1.0f32 } else if is_stone { 2.0f32 } else if is_whimsy { 3.0f32 } else { 0.0f32 }
-        // Terrain vertex colors already multiply `pal.turf_tint` for Meadow/Canopy/Magma/Obsidian; avoid double-tinting!
-        let t_tint = if is_meadow {
-            math.Vec4.new(1.10f32, 0.96f32, 1.16f32, 1.0f32)
-        } else if pal.biome_id == "canopy_glade" {
-            math.Vec4.new(1.62f32, 0.90f32, 0.78f32, 1.0f32)
-        } else if pal.biome_id == "cloudspire_skyway" {
-            math.Vec4.new(1.18f32, 0.90f32, 1.55f32, 1.0f32)
-        } else if is_glacier || is_whimsy {
-            rgba_to_linear_vec4(pal.turf_tint)
-        } else {
-            math.Vec4.new(1.0f32, 1.0f32, 1.0f32, 1.0f32)
-        }
+        let t_tint = turf_clay_tint_for_palette(pal)
         let _ = fletch_3d.set_shader_3d_vec4(bank.turf_clay, "turf_tint", t_tint)
         let _ = fletch_3d.set_shader_3d_vec4(bank.turf_clay, "shadow_tint", pal.shadow_tint)
         let _ = fletch_3d.set_shader_3d_vec4(bank.turf_clay, "warm_rim_color", rgba_to_linear_vec4(pal.warm_rim_color))

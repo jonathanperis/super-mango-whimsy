@@ -247,6 +247,68 @@ pub fn eval_mango_climb_time_scale(vy_m_per_s: f32, abs_vx_m_per_s: f32) -> f32 
     }
 }
 
+/// Computes calibrated 7-target facial morph goals for hero `"mango"` in exact `mango.glb` order:
+/// `[EyeHappyArc, EyeSurprised, MouthSmile, MouthOoh, BodyCheekSquash, BrowDetermined, BrowRaised]`.
+/// Mouth/brow morphs sit `-55mm/-56mm` inside the shell at Basis, so active pop-out weights use `[0.98, 1.0]`.
+pub fn eval_mango_morph_goals(
+    rep: view mango_core.MangoFletchStepReport,
+    desired: str,
+    sprint: bool,
+) -> [f32; 7] {
+    let abs_vx_px = std.f32.abs(rep.player_vel.x) * mango_core.TILE_SIZE.to_f32()
+    let vy_px = -rep.player_vel.y * mango_core.TILE_SIZE.to_f32()
+    let m: [f32; 7] = MANGO_REST_MORPHS
+    if rep.game_over || desired == "Hurt" {
+        m[1] = 0.95f32; m[2] = 0.0f32; m[3] = 1.0f32; m[6] = 1.0f32
+    } else if rep.goal_reached {
+        m[0] = 1.0f32; m[2] = 1.0f32; m[6] = 1.0f32
+        m[4] = 0.28f32 + 0.14f32 * std.f32.sin(rep.victory_timer * 6.0f32)
+    } else if rep.ground_pounding {
+        m[1] = 0.75f32; m[2] = 0.0f32; m[3] = 1.0f32; m[5] = 1.0f32
+    } else if rep.is_rolling {
+        m[5] = 1.0f32; m[2] = 0.98f32; m[4] = 0.45f32
+    } else if rep.is_crouching {
+        m[5] = 1.0f32; m[2] = 0.0f32; m[4] = 0.55f32
+    } else if rep.is_skidding {
+        m[5] = 1.0f32; m[2] = 0.0f32; m[4] = 0.35f32
+    } else if rep.is_teetering {
+        m[1] = 0.55f32; m[2] = 0.0f32; m[3] = 1.0f32; m[6] = 1.0f32
+    } else if rep.on_climbable {
+        m[2] = 1.0f32; m[5] = 0.98f32; m[6] = 0.0f32
+    } else if !rep.grounded {
+        if rep.is_fast_falling {
+            m[5] = 1.0f32; m[2] = 0.0f32; m[4] = 0.25f32
+        } else if rep.wall_sliding {
+            m[5] = 1.0f32; m[2] = 0.0f32; m[4] = 0.22f32
+        } else if rep.is_backflipping {
+            m[0] = 0.72f32; m[2] = 1.0f32; m[6] = 1.0f32
+        } else if rep.is_side_flipping {
+            m[0] = 0.65f32; m[2] = 1.0f32; m[6] = 1.0f32
+        } else if vy_px < -320.0f32 {
+            m[0] = 0.50f32; m[2] = 1.0f32; m[6] = 1.0f32
+        } else if std.f32.abs(vy_px) < 90.0f32 {
+            m[2] = 1.0f32; m[6] = 1.0f32
+        } else if vy_px > 80.0f32 {
+            m[6] = 1.0f32
+            if vy_px > 300.0f32 {
+                m[2] = 0.0f32
+                m[3] = 1.0f32
+            } else {
+                m[2] = 0.98f32
+            }
+        }
+    } else if rep.land_anim_timer > 0.0f32 {
+        m[4] = 0.62f32; m[2] = 1.0f32
+    } else if abs_vx_px > 165.0f32 || (sprint && abs_vx_px > 110.0f32) {
+        m[5] = 1.0f32; m[2] = 0.98f32
+    } else if abs_vx_px > 8.0f32 {
+        m[2] = 1.0f32
+    } else if rep.idle_timer > 1.8f32 {
+        m[0] = 0.20f32; m[2] = 1.0f32
+    }
+    m
+}
+
 /// Full 1:1 port of `Player._updateAnimation` (`src/gameplay/player.ts`) driving all 13 `mango.glb`
 /// clips via `AnimBlender3D` crossfades (fixing `"Win"` -> `"Victory"`) and all 7 GLB facial morphs:
 /// `[EyeHappyArc, EyeSurprised, MouthSmile, MouthOoh, BodyCheekSquash, BrowDetermined, BrowRaised]`.
@@ -327,55 +389,7 @@ pub fn update_mango_animation_and_morphs(
     }
     let _ = bank.crossfade_skinned_clip("mango", desired, fade, looping, time_scale)
 
-    // [EyeHappyArc, EyeSurprised, MouthSmile, MouthOoh, BodyCheekSquash, BrowDetermined, BrowRaised]
-    let m: [f32; 7] = [0.0f32, 0.0f32, 0.35f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32]
-    if rep.game_over || desired == "Hurt" {
-        m[1] = 0.95f32; m[2] = 0.0f32; m[3] = 0.85f32; m[6] = 0.95f32
-    } else if rep.goal_reached {
-        m[0] = 1.0f32; m[2] = 1.0f32; m[6] = 0.82f32
-        m[4] = 0.28f32 + 0.14f32 * std.f32.sin(rep.victory_timer * 6.0f32)
-    } else if rep.ground_pounding {
-        m[1] = 0.75f32; m[2] = 0.0f32; m[3] = 0.65f32; m[5] = 0.95f32
-    } else if rep.is_rolling {
-        m[5] = 0.85f32; m[2] = 0.72f32; m[4] = 0.45f32
-    } else if rep.is_crouching {
-        m[5] = 0.50f32; m[2] = 0.20f32; m[4] = 0.55f32
-    } else if rep.is_skidding {
-        m[5] = 0.90f32; m[2] = 0.18f32; m[4] = 0.35f32
-    } else if rep.is_teetering {
-        m[1] = 0.55f32; m[2] = 0.0f32; m[3] = 0.48f32; m[6] = 0.85f32
-    } else if rep.on_climbable {
-        m[2] = 0.34f32; m[5] = 0.36f32; m[6] = 0.22f32
-    } else if !rep.grounded {
-        if rep.is_fast_falling {
-            m[5] = 0.92f32; m[2] = 0.20f32; m[4] = 0.25f32
-        } else if rep.wall_sliding {
-            m[5] = 0.85f32; m[2] = 0.22f32; m[4] = 0.22f32
-        } else if rep.is_backflipping {
-            m[0] = 0.72f32; m[2] = 0.92f32; m[6] = 0.78f32
-        } else if rep.is_side_flipping {
-            m[0] = 0.65f32; m[2] = 0.85f32; m[6] = 0.72f32
-        } else if vy_px < -320.0f32 {
-            m[0] = 0.50f32; m[2] = 0.75f32; m[6] = 0.68f32
-        } else if std.f32.abs(vy_px) < 90.0f32 {
-            m[2] = 0.55f32; m[6] = 0.74f32
-        } else if vy_px > 80.0f32 {
-            m[6] = 0.76f32
-            m[2] = if vy_px > 300.0f32 { 0.14f32 } else { 0.30f32 }
-            if vy_px > 300.0f32 { m[3] = 0.34f32 }
-        }
-    } else if rep.land_anim_timer > 0.0f32 {
-        m[4] = 0.62f32; m[2] = 0.34f32; m[6] = 0.18f32
-    } else if abs_vx_px > 165.0f32 || (sprint && abs_vx_px > 110.0f32) {
-        m[5] = 0.78f32; m[2] = 0.32f32
-    } else if abs_vx_px > 8.0f32 {
-        m[2] = 0.38f32; m[6] = 0.22f32; m[5] = 0.14f32
-    } else if rep.idle_timer > 1.8f32 {
-        m[0] = 0.20f32; m[2] = 0.44f32; m[6] = 0.18f32
-    } else {
-        m[2] = 0.36f32
-        m[6] = 0.16f32
-    }
+    let m = eval_mango_morph_goals(rep, desired, sprint)
     bank.set_skinned_morphs_7("mango", m)
 }
 

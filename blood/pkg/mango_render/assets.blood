@@ -825,13 +825,16 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
     true
 }
 
-/// Zeroes polluted export morph weights on hero `"mango"` (`mango.glb` carries `Die` weights)
-/// so initial/preview/capture renders start from the canonical Basis concept face.
+/// Canonical rest-state facial morph weights for hero `"mango"` (`MouthSmile = 1.0`, zero brows/nose).
+pub const MANGO_REST_MORPHS: [f32; 7] = [0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32]
+
+/// Replaces polluted export morph weights on hero `"mango"` (`mango.glb` carries `Die` weights)
+/// with the canonical Basis smile (`MouthSmile = 1.0`) matching `og_card.jpg` and `icon_mango.svg`.
 pub fn sanitize_initial_morph_weights(key: str, raw: [f32]) -> Vec<f32> {
     let out: Vec<f32> = Vec.with_capacity(raw.len())
-    let zero_out = key == "mango"
+    let is_mango = key == "mango"
     for i in 0..raw.len() {
-        out.push(if zero_out { 0.0f32 } else { raw[i] })
+        out.push(if is_mango { if i == 2u64 { 1.0f32 } else { 0.0f32 } } else { raw[i] })
     }
     out
 }
@@ -1054,8 +1057,8 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
         blender,
         pose_a,
         pose_b,
-        morph_goal: [0.0f32; 7],
-        morph_current: [0.0f32; 7],
+        morph_goal: if key == "mango" { MANGO_REST_MORPHS } else { [0.0f32; 7] },
+        morph_current: if key == "mango" { MANGO_REST_MORPHS } else { [0.0f32; 7] },
         use_blender: false,
         desired_clip_name: if anim.clips.len() > 0u64 { anim.clips[0].name.clone() } else { "" },
         mesh_update_epoch: 0u64,
