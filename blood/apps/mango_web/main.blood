@@ -314,7 +314,7 @@ priv fn apply_session_graphics_options(
 
 priv fn reset_mango_anim(mut bank: mango_render.AssetBank) -> bool {
     let _ = bank.crossfade_skinned_clip("mango", "Idle", 0.0f32, true, 1.0f32)
-    bank.set_skinned_morphs_7("mango", [0.0f32, 0.0f32, 0.35f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32])
+    bank.set_skinned_morphs_7("mango", mango_render.MANGO_REST_MORPHS)
     true
 }
 
@@ -1537,7 +1537,7 @@ pub fn mango_web_step_and_render(
                         sess.pending_jump_press = false
                         sess.pending_gp_press = false
                         sess.pose_driver.step_victory(eff_st_dt)
-                        sess.bank.set_skinned_morphs_7("mango", [1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.28f32 + 0.14f32 * std.f32.sin(sess.pose_driver.victory_timer * 6.0f32), 0.0f32, 0.82f32])
+                        sess.bank.set_skinned_morphs_7("mango", [1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.28f32 + 0.14f32 * std.f32.sin(sess.pose_driver.victory_timer * 6.0f32), 0.0f32, 1.0f32])
                     } else {
                         let (p_inp, _) = read_web_gameplay_input()
                         if p_inp.jump_pressed { sess.pending_jump_press = true }
@@ -1883,7 +1883,7 @@ pub fn mango_web_step_and_render(
                         }
                         sess.pose_driver.step_victory(dt)
                         sess.fw.prev_player_pos = sess.fw.char_state.pos
-                        sess.bank.set_skinned_morphs_7("mango", [1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.28f32 + 0.14f32 * std.f32.sin(sess.pose_driver.victory_timer * 6.0f32), 0.0f32, 0.82f32])
+                        sess.bank.set_skinned_morphs_7("mango", [1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.28f32 + 0.14f32 * std.f32.sin(sess.pose_driver.victory_timer * 6.0f32), 0.0f32, 1.0f32])
                     } else {
                         sess.sim_accum = 0.0f32
                         sess.pending_jump_press = false

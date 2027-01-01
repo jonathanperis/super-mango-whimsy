@@ -4052,7 +4052,8 @@ test "wave45f_opaque_hsr_keep_shadow_and_mango_morph_sanitization" {
     let clean_mango = sanitize_initial_morph_weights("mango", polluted)
     assert clean_mango.len() == 7u64
     for i in 0..clean_mango.len() {
-        assert clean_mango[i] == 0.0f32
+        let expect_w = if i == 2u64 { 1.0f32 } else { 0.0f32 }
+        assert clean_mango[i] == expect_w
     }
     let kept_fish = sanitize_initial_morph_weights("fish", polluted)
     assert kept_fish.len() == 7u64
@@ -4121,5 +4122,114 @@ test "wave46_canopy_bouncepad_cloud_seam_and_tapered_axe_smear" {
     assert m_peak.w_axis.y > floor_y + 0.5f32
     assert std.f32.abs(m_peak.w_axis.y - terr_y) < 0.01f32
     assert m_peak.y_axis.y > m_far.y_axis.y + 0.04f32
+}
+
+priv fn wave47_base_report() -> mango_core.MangoFletchStepReport {
+    mango_core.MangoFletchStepReport {
+        player_pos: math.Vec3.ZERO,
+        player_vel: math.Vec3.ZERO,
+        grounded: true,
+        in_water: false,
+        on_slippery: false,
+        on_climbable: false,
+        jumped: false,
+        stepped_up: false,
+        world_contacts: 0u32,
+        body_contacts: 0u32,
+        sensor_events: 0u32,
+        coins_collected: 0u32,
+        wonder_coins_collected: 0u32,
+        keys_collected: 0u32,
+        p_switches_triggered: 0u32,
+        stomps: 0u32,
+        hurt: false,
+        goal_reached: false,
+        particles_active: 0u64,
+        fnv1a_state: 0u64,
+    }
+}
+
+test "wave47_canopy_unified_turf_and_mango_expressive_morphs" {
+    // 1. CanopyGlade skips velvet grass_shells so TIER_A and FLOOR share SMW_TURF_CLAY_WGSL uniformly;
+    //    SunpetalMeadow keeps its velvet grass_shells intact.
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let st1 = builtin_stage_1_1_visual()
+        let terr_w1 = build_stage_terrain_gpu(st1.screen_count, st1.floor_gaps_px, st1.platforms, palette_for_biome(.SunpetalMeadow))
+        assert !terr_w1.grass_shells_gpu.is_none()
+        terr_w1.unload()
+
+        let st2 = builtin_stage_1_1_visual()
+        st2.biome = .CanopyGlade
+        let terr_w2 = build_stage_terrain_gpu(st2.screen_count, st2.floor_gaps_px, st2.platforms, palette_for_biome(.CanopyGlade))
+        assert terr_w2.grass_shells_gpu.is_none()
+        terr_w2.unload()
+    }
+
+    // 2. Canopy turf_clay tint is tuned to sunlit forest emerald-chartreuse; SunpetalMeadow unchanged.
+    let w1_tint = turf_clay_tint_for_palette(palette_for_biome(.SunpetalMeadow))
+    assert std.f32.abs(w1_tint.x - 1.10f32) < 0.001f32
+    assert std.f32.abs(w1_tint.y - 0.96f32) < 0.001f32
+    assert std.f32.abs(w1_tint.z - 1.16f32) < 0.001f32
+    let w2_tint = turf_clay_tint_for_palette(palette_for_biome(.CanopyGlade))
+    assert std.f32.abs(w2_tint.x - 1.28f32) < 0.001f32
+    assert std.f32.abs(w2_tint.y - 0.96f32) < 0.001f32
+    assert std.f32.abs(w2_tint.z - 0.72f32) < 0.001f32
+
+    // 3. Mango morph goals clear -55mm/-56mm Basis burial depth for every active expression.
+    let rep_idle = wave47_base_report()
+    let m_idle = eval_mango_morph_goals(rep_idle, "Idle", false)
+    assert m_idle[2] >= 0.98f32 && m_idle[5] == 0.0f32 && m_idle[6] == 0.0f32
+
+    let rep_walk = wave47_base_report()
+    rep_walk.player_vel = math.Vec3.new(2.0f32, 0.0f32, 0.0f32)
+    let m_walk = eval_mango_morph_goals(rep_walk, "Walk", false)
+    assert m_walk[2] >= 0.98f32 && m_walk[5] == 0.0f32 && m_walk[6] == 0.0f32
+
+    let rep_run = wave47_base_report()
+    rep_run.player_vel = math.Vec3.new(4.2f32, 0.0f32, 0.0f32)
+    let m_run = eval_mango_morph_goals(rep_run, "Run", true)
+    assert m_run[5] == 1.0f32 && m_run[2] >= 0.98f32
+
+    let rep_skid = wave47_base_report()
+    rep_skid.is_skidding = true
+    let m_skid = eval_mango_morph_goals(rep_skid, "Skid", false)
+    assert m_skid[5] == 1.0f32
+
+    let rep_roll = wave47_base_report()
+    rep_roll.is_rolling = true
+    let m_roll = eval_mango_morph_goals(rep_roll, "Run", false)
+    assert m_roll[5] == 1.0f32 && m_roll[2] >= 0.98f32
+
+    let rep_jump = wave47_base_report()
+    rep_jump.grounded = false
+    rep_jump.player_vel = math.Vec3.new(0.0f32, 8.0f32, 0.0f32)
+    let m_jump = eval_mango_morph_goals(rep_jump, "Jump", false)
+    assert m_jump[6] == 1.0f32 && m_jump[2] == 1.0f32
+
+    let rep_fall = wave47_base_report()
+    rep_fall.grounded = false
+    rep_fall.player_vel = math.Vec3.new(0.0f32, -4.0f32, 0.0f32)
+    let m_fall = eval_mango_morph_goals(rep_fall, "Fall", false)
+    assert m_fall[6] == 1.0f32
+
+    let rep_hurt = wave47_base_report()
+    rep_hurt.hurt_anim_timer = 0.25f32
+    let m_hurt = eval_mango_morph_goals(rep_hurt, "Hurt", false)
+    assert m_hurt[6] == 1.0f32 && m_hurt[3] == 1.0f32
+
+    let rep_win = wave47_base_report()
+    rep_win.goal_reached = true
+    let m_win = eval_mango_morph_goals(rep_win, "Victory", false)
+    assert m_win[6] == 1.0f32 && m_win[2] == 1.0f32 && m_win[0] == 1.0f32
+
+    let rep_teeter = wave47_base_report()
+    rep_teeter.is_teetering = true
+    let m_teeter = eval_mango_morph_goals(rep_teeter, "Idle", false)
+    assert m_teeter[3] == 1.0f32 && m_teeter[6] == 1.0f32
+
+    let rep_gp = wave47_base_report()
+    rep_gp.ground_pounding = true
+    let m_gp = eval_mango_morph_goals(rep_gp, "GroundPound", false)
+    assert m_gp[3] == 1.0f32 && m_gp[5] == 1.0f32
 }
 

@@ -1328,7 +1328,7 @@ priv fn build_stage_terrain_gpu_impl(
     let flora_cards_acc = empty_mesh()
     let plunge_foam_acc = empty_mesh()
     let contact_ao_acc = empty_mesh()
-    let has_velvet_turf = is_meadow || biome_id == "canopy_glade" || biome_id == "cloudspire_skyway"
+    let has_velvet_turf = is_meadow || is_skyway
     let ao_col = if is_interior || biome_id == "magma_basalt" || biome_id == "starlight_whimsy" {
         fletch_core.Rgba.new(10u8, 12u8, 24u8, 118u8)
     } else {
