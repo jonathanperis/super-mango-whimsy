@@ -4315,3 +4315,53 @@ test "wave48_bush_dome_normals_shadow_filter_canopy_tint_and_mango_smile" {
     assert std.f32.abs(mango_m.vertices[5].pos.y - (-0.02f32)) < 0.0001f32
 }
 
+test "wave49c_asset_rev_biome_overrides_overlapping_gaps_and_renderer_guards" {
+    // 1. Non-default lighting presets on Worlds 2-7 are no longer clobbered by default BIOME_SKY_OVERRIDES.
+    let keep_def = palette_for_biome_and_lighting(.ObsidianKeep, .TwilightDusk)
+    let keep_sun = palette_for_biome_and_lighting(.ObsidianKeep, .Sunny)
+    assert keep_def.sky_zenith == fletch_core.Rgba.rgb(30u8, 32u8, 76u8)
+    assert keep_sun.sky_zenith != keep_def.sky_zenith
+    assert keep_sun.sun_color != keep_def.sun_color
+
+    let canopy_def = palette_for_biome_and_lighting(.CanopyGlade, .Sunny)
+    let canopy_dusk = palette_for_biome_and_lighting(.CanopyGlade, .TwilightDusk)
+    assert canopy_def.sky_zenith == fletch_core.Rgba.rgb(56u8, 134u8, 128u8)
+    assert canopy_dusk.sky_zenith != canopy_def.sky_zenith
+
+    // 2. Overlapping floor_gaps emit a single water gap center (no Z-fighting duplicate).
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let bank = AssetBank.new()
+        let rev0 = bank.revision
+        bank.populate_procedural_fallbacks()
+        let rev1 = bank.revision
+        let tc1 = bank.textures.len()
+        let mc1 = bank.models.len()
+        assert rev1 > rev0
+        bank.populate_procedural_fallbacks()
+        assert bank.revision > rev1
+        assert bank.textures.len() == tc1
+        assert bank.models.len() == mc1
+        assert !bank.register_rgba8_retained("bad_zero", 0u32, 4u32, true, [])
+        assert !bank.register_rgba8_retained("bad_huge", 8193u32, 1u32, true, [])
+        bank.unload()
+
+        let terr = build_stage_terrain_gpu(2u32, [480.0f32, 488.0f32], [], palette_for_biome(.SunpetalMeadow))
+        assert terr.gap_centers_x.len() == 1u64
+        terr.unload()
+
+        // 3. resize(0, 0) is a no-op and reload_stage resets shake/drift/last_time while keeping frame_count monotonic.
+        let r = DioramaRenderer.create(RenderPipelineConfig.software_320x180(), builtin_stage_1_1_visual())
+        r.resize(0u32, 0u32)
+        assert r.config.width == 320u32 && r.config.height == 180u32
+        r.frame_count = 5u64
+        r.shake_amp = 0.75f32
+        r.cloud_drift_phase = 12.0f32
+        r.reload_stage(builtin_stage_1_1_visual())
+        assert r.shake_amp == 0.0f32
+        assert r.cloud_drift_phase == 0.0f32
+        assert r.last_time_sec < 0.0f32
+        assert r.frame_count == 5u64
+        r.unload()
+    }
+}
+

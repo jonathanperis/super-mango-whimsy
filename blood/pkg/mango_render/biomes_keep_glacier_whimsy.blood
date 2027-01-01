@@ -577,7 +577,7 @@ priv fn bk_build_frostbite_glacier(stage: view StageVisualData, mut op: fletch_3
             } else { false }
             let pine_hits_float = for fi_p in 0..stage.float_platforms.len() {
                 let fp = stage.float_platforms[fi_p]
-                let fp_x = mango_core.wx((fp.x_px + fp.tile_count.to_f32() * 24.0f32).to_f64()).to_f32()
+                let fp_x = mango_core.wx((fp.x_px + fp.tile_count.to_f32() * (mango_core.FLOAT_PLATFORM_PIECE_W.to_f32() * 0.5f32)).to_f64()).to_f32()
                 if std.f32.abs(px - fp_x) < 1.85f32 { break true }
             } else { false }
             if !pine_hits_axe && !pine_hits_float {

@@ -64,7 +64,7 @@ describe('Wave 4 Blood Studio Runtime, Security, Snapshots & PWA Parity', () => 
     expect(src).toContain('studioPlaytestActive');
     expect(src).toContain('captureCanvasSnapshot:');
     expect(src).toContain('getRenderStats:');
-    expect(src).toContain('if (!opts.startInStudio && !shotParam && \'serviceWorker\' in navigator)');
+    expect(src).toContain("if (!opts.startInStudio && !shotParam && shouldRegisterServiceWorker() && location.protocol !== 'file:')");
     expect(src).toContain('latestHud.playtestDeaths = u[16]');
     expect(src).toContain('latestHud.grounded = u[18] !== 0');
     expect(src).toContain('latestHud.keysCollected = u[19] & 0xFFFF');

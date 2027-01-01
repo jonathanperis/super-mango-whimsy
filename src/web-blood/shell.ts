@@ -61,6 +61,7 @@ import {
   recordWonderSeedCollected,
   updateGameRichPresence,
 } from '../platform/steamProgress';
+import { shouldRegisterServiceWorker } from '../platform/bridge';
 import { GpuPerfOverlay } from './gpuProfiler';
 import { resolveLevelBiomeId } from '../themes/registry';
 import { HudUI, type CampaignWorldTabInfo, type DrawerTabId, type TouchMode } from '../ui/hud';
@@ -119,6 +120,8 @@ const MAX_MESH_DESCS = 256;
 const MAX_MESH_VERTS = 196608;
 const MAX_MESH_INDICES = 786432;
 const MAX_COMP_TEX_DESCS = 64;
+const MAX_COMP_TEX_DESCS_CAP = 512;
+const MAX_LEVEL_URL_BYTES = 524288;
 const INIT_COMP_TEX_BYTES = 16 * 1024 * 1024;
 const INIT_SKIN_DESCS = 64;
 const INIT_SKIN_VERTS = 16384;
@@ -1017,6 +1020,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       height: initSize.h,
       preferredBackend: effectivePreferredBackend(),
       fallbackOnLost: false,
+      rebuildOnContextRestored: false,
       onDeviceLost: (info) => {
         if (onDeviceLost) {
           onDeviceLost(info);
@@ -1062,7 +1066,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let mvertsBlk = allocBlk(e, MAX_MESH_VERTS * 36);
     let midxBlk = allocBlk(e, MAX_MESH_INDICES * 4);
     const mcntBlk = trackBlk(e, 16);
-    const ctdBlk = trackBlk(e, MAX_COMP_TEX_DESCS * 32);
+    let maxCompTexDescs = MAX_COMP_TEX_DESCS;
+    let ctdBlk = allocBlk(e, maxCompTexDescs * 32);
     let ioBlk = allocBlk(e, MAX_IO_BYTES);
     const hudF32Blk = trackBlk(e, 112);
     const hudU32Blk = trackBlk(e, 112);
@@ -1382,6 +1387,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           errors.push(`URL ?pack= decode failed: ${err instanceof Error ? err.message : String(err)}`);
         }
       } else if (requestedLevel) {
+        if (encoder.encode(requestedLevel).byteLength > MAX_LEVEL_URL_BYTES) {
+          errors.push(`URL ?level= payload exceeds ${MAX_LEVEL_URL_BYTES} bytes`);
+        } else {
         let decodedLevel: LevelData | null = null;
         try {
           decodedLevel = await decodeLevelShareCode(requestedLevel);
@@ -1397,17 +1405,23 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         }
         await Promise.all([ensureExtraModels(), ensureBiomeForLevel(decodedLevel?.biome, decodedLevel !== null)]);
         const importPayload = decodedLevel ? JSON.stringify(decodedLevel) : requestedLevel;
-        const ok = withTempBytes(e, encoder.encode(importPayload), (p, n) => e.mango_web_import_level(handle, p, n));
-        if (!ok) {
-          errors.push('URL ?level= import failed');
-        } else if (decodedLevel) {
-          activeCustomLevel = decodedLevel;
-          qa.stageId = decodedLevel.id || 'custom_stage';
-          loadedRequestedStage = true;
+        const payloadBytes = encoder.encode(importPayload);
+        if (payloadBytes.byteLength > MAX_LEVEL_URL_BYTES) {
+          errors.push(`URL ?level= decoded payload exceeds ${MAX_LEVEL_URL_BYTES} bytes`);
         } else {
-          activeCustomLevel = { id: 'custom_stage', name: 'Custom Stage', biome: 'sunpetal_meadow', difficulty: 1, par_time: 40, screen_count: 1 } as LevelData;
-          qa.stageId = 'custom_stage';
-          loadedRequestedStage = true;
+          const ok = withTempBytes(e, payloadBytes, (p, n) => e.mango_web_import_level(handle, p, n));
+          if (!ok) {
+            errors.push('URL ?level= import failed');
+          } else if (decodedLevel) {
+            activeCustomLevel = decodedLevel;
+            qa.stageId = decodedLevel.id || 'custom_stage';
+            loadedRequestedStage = true;
+          } else {
+            activeCustomLevel = { id: 'custom_stage', name: 'Custom Stage', biome: 'sunpetal_meadow', difficulty: 1, par_time: 40, screen_count: 1 } as LevelData;
+            qa.stageId = 'custom_stage';
+            loadedRequestedStage = true;
+          }
+        }
         }
       } else if (requestedStage && requestedStage !== 'w1_p1') {
         const targetBiome = biomeFromStageId(requestedStage);
@@ -2541,8 +2555,13 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const syncCompTextures = () => {
       if (!renderer || !exportsObj) return;
       for (let attempt = 0; attempt < 4; attempt += 1) {
-        const cnt = e.mango_web_export_compressed_textures(handle, ctdBlk.p, MAX_COMP_TEX_DESCS, ctbBlk.p, ctbBlk.bytes) >>> 0;
+        const cnt = e.mango_web_export_compressed_textures(handle, ctdBlk.p, maxCompTexDescs, ctbBlk.p, ctbBlk.bytes) >>> 0;
         if (cnt === 0xFFFFFFFF) {
+          if (maxCompTexDescs < MAX_COMP_TEX_DESCS_CAP) {
+            maxCompTexDescs = Math.min(MAX_COMP_TEX_DESCS_CAP, maxCompTexDescs * 2);
+            freeBlk(e, ctdBlk);
+            ctdBlk = allocBlk(e, maxCompTexDescs * 32);
+          }
           const nextCap = Math.max(ctbBlk.bytes + 8 * 1024 * 1024, Math.ceil(ctbBlk.bytes * 1.5));
           freeBlk(e, ctbBlk);
           ctbBlk = allocBlk(e, nextCap);
@@ -2563,7 +2582,6 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       const fresh = activeCanvas.cloneNode(false) as HTMLCanvasElement;
       fresh.width = activeCanvas.width;
       fresh.height = activeCanvas.height;
-      activeCanvas.removeEventListener('pointerdown', onFirstGesture);
       activeCanvas.removeEventListener('webglcontextlost', onWebGlContextLost);
       activeCanvas.removeEventListener('webglcontextrestored', onWebGlContextRestored);
       inputCtrl.dispose();
@@ -2572,7 +2590,6 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       cachedCanvasW = activeCanvas.clientWidth || cachedCanvasW;
       cachedCanvasH = activeCanvas.clientHeight || cachedCanvasH;
       inputCtrl = attachWebInputListeners(activeCanvas);
-      activeCanvas.addEventListener('pointerdown', onFirstGesture);
       activeCanvas.addEventListener('webglcontextlost', onWebGlContextLost);
       activeCanvas.addEventListener('webglcontextrestored', onWebGlContextRestored);
     };
@@ -2598,6 +2615,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           height: curH,
           preferredBackend: 'webgl2',
           fallbackOnLost: false,
+          rebuildOnContextRestored: false,
         });
         renderer = next;
         qa.backend = next.backend;
@@ -2613,7 +2631,12 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         syncGpuSkins();
         syncCompTextures();
       } catch (err) {
-        errors.push(`webgl2 context restore: ${err instanceof Error ? err.message : String(err)}`);
+        const msg = err instanceof Error ? err.message : String(err);
+        errors.push(`webgl2 context restore: ${msg}`);
+        if (!renderer) {
+          loopPaused = true;
+          showFallback('Graphics Engine Unavailable', `WebGL2 context could not be restored: ${msg}`, opts.onError);
+        }
       } finally {
         resizing = false;
         fallbackInFlight = false;
@@ -2663,6 +2686,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           height: curH,
           preferredBackend: 'webgl2',
           fallbackOnLost: false,
+          rebuildOnContextRestored: false,
         });
         renderer = next;
         qa.backend = next.backend;
@@ -2678,7 +2702,12 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         syncGpuSkins();
         syncCompTextures();
       } catch (err) {
-        errors.push(`webgl2 fallback: ${err instanceof Error ? err.message : String(err)}`);
+        const msg = err instanceof Error ? err.message : String(err);
+        errors.push(`webgl2 fallback: ${msg}`);
+        if (!renderer) {
+          loopPaused = true;
+          showFallback('Graphics Engine Unavailable', `Super Mango Whimsy could not initialize WebGL2 fallback: ${msg}`, opts.onError);
+        }
       } finally {
         resizing = false;
         fallbackInFlight = false;
@@ -2737,6 +2766,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               height: h,
               preferredBackend: prevBackend === 'webgpu' ? 'webgpu' : effectivePreferredBackend(),
               fallbackOnLost: false,
+              rebuildOnContextRestored: false,
               onDeviceLost,
               onUncapturedError: (ev) => onGpuError?.(extractGpuErrorMessage(ev)),
             });
@@ -2751,6 +2781,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                 height: h,
                 preferredBackend: 'webgl2',
                 fallbackOnLost: false,
+                rebuildOnContextRestored: false,
               });
             } else {
               throw resizeErr;
@@ -3148,7 +3179,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               }
             }
             const srcBytes = needSrc
-              ? new Uint8Array(e.memory.buffer, c3dSrcBlk.p, srcBytesLen)
+              ? new Uint8Array(e.memory.buffer, c3dSrcBlk.p, srcBytesLen).slice()
               : emptyU8;
             for (let i = 0; i < descs.length; i += 1) {
               knownC3dSlots[i] = descs[i].slot;
@@ -3184,7 +3215,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               }
             }
             const srcBytes = needSrc
-              ? new Uint8Array(e.memory.buffer, c2dSrcBlk.p, srcBytesLen)
+              ? new Uint8Array(e.memory.buffer, c2dSrcBlk.p, srcBytesLen).slice()
               : emptyU8;
             for (let i = 0; i < descs.length; i += 1) {
               knownC2dSlots[i] = descs[i].slot;
@@ -3736,7 +3767,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                   return null;
                 }
                 try {
-                  renderer.renderPrepared(exportsObj, scratch);
+                  renderer.renderPrepared(exportsObj, scratch, { replay: true });
                   if (w && h && w > 0 && h > 0) {
                     const srcW = activeCanvas.width;
                     const srcH = activeCanvas.height;
@@ -3878,6 +3909,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       }
       if (exportsObj) {
         if (scratch) freeM15Scratch(exportsObj, scratch);
+        freeBlk(exportsObj, ctdBlk);
         freeBlk(exportsObj, ctbBlk);
         freeBlk(exportsObj, ioBlk);
         freeBlk(exportsObj, mdescBlk);
@@ -3905,7 +3937,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       await fallbackToWebGl2(earlyDeviceLostReason || earlyGpuErrorMessage || 'early WebGPU init error');
     }
 
-    if (!opts.startInStudio && !shotParam && 'serviceWorker' in navigator) {
+    if (!opts.startInStudio && !shotParam && shouldRegisterServiceWorker() && location.protocol !== 'file:') {
       const swUrl = `${basePath}sw.js`;
       const swScope = basePath;
       const rootRel = (rel: string) => `${basePath}${rel}`;

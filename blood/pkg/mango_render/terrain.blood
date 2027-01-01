@@ -1357,6 +1357,7 @@ priv fn build_stage_terrain_gpu_impl(
     // Floor spans split by floor_gaps with lush scenic border banks extending +-7.5m beyond playable range
     let tier_a_top_y = floor_top_y - 0.16f32
     let cursor_px: f32 = -360.0f32
+    let last_gap_end_px: f32 = -9999.0f32
     let span_seed: i32 = 101i32
     for gi in 0..gap_xs.len() {
         let gx = gap_xs[gi]
@@ -1457,6 +1458,13 @@ priv fn build_stage_terrain_gpu_impl(
             span_seed = span_seed + 17i32
         }
         let gw_px = mango_core.FLOOR_GAP_W.to_f32()
+        if gx < last_gap_end_px - 1.0f32 {
+            let new_end = gx + gw_px
+            if new_end > last_gap_end_px { last_gap_end_px = new_end }
+            if last_gap_end_px > cursor_px { cursor_px = last_gap_end_px }
+            continue
+        }
+        last_gap_end_px = gx + gw_px
         let gcx = mango_core.wx((gx + gw_px * 0.5f32).to_f64()).to_f32()
         let gw3 = mango_core.wsize(gw_px.to_f64()).to_f32()
         gap_centers_x.push(gcx)

@@ -1019,7 +1019,7 @@ priv fn bk_build_sunpetal_meadow(stage: view StageVisualData, mut op: fletch_3d.
         for bi in 0..stage.bridges.len() {
             let br = stage.bridges[bi]
             let blx = mango_core.wx(br.x_px.to_f64()).to_f32()
-            let b_cx = mango_core.wx((br.x_px + 42.0f32).to_f64()).to_f32()
+            let b_cx = mango_core.wx((br.x_px + br.brick_count.to_f32() * mango_core.BRIDGE_TILE_W.to_f32() * 0.5f32).to_f64()).to_f32()
             let b_by = mango_core.wy(br.y_px.to_f64()).to_f32()
             bk_box(mut op, math.Vec3.new(blx - 0.44f32, floor_top + 0.20f32, FLOOR_Z_CENTER - 0.24f32), math.Vec3.new(0.20f32, 0.20f32, 0.20f32), crate_a)
             bk_box(mut op, math.Vec3.new(blx - 0.44f32, floor_top + 0.41f32, FLOOR_Z_CENTER - 0.24f32), math.Vec3.new(0.22f32, 0.03f32, 0.22f32), crate_b)

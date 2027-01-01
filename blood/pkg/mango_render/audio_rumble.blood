@@ -856,6 +856,16 @@ pub fn WorldAudioState.swap_biome_music(
         fletch_audio.set_music_volume(st.ambience_id, 0.28f32)
         fletch_audio.play_music(st.ambience_id)
     }
+    if st.wf_voice >= 0 {
+        fletch_audio.set_voice_volume(st.wf_voice, 0.0f32)
+        fletch_audio.pause_voice(st.wf_voice)
+    }
+    if st.saw_voice >= 0 {
+        fletch_audio.set_voice_volume(st.saw_voice, 0.0f32)
+        fletch_audio.pause_voice(st.saw_voice)
+    }
+    st.wf_intensity = 0.0f32
+    st.saw_intensity = 0.0f32
     fletch_audio.trigger_bus_duck(false)
     st.apply_bus_volumes()
 }
@@ -1083,6 +1093,9 @@ pub fn WorldAudioState.unload(mut st: WorldAudioState) needs { fletch_audio.Audi
         fletch_audio.pause_voice(st.saw_voice)
         st.saw_voice = -1
     }
+    fletch_audio.trigger_bus_duck(false)
+    fletch_audio.set_bus_effect(.Music, 0u32, .None)
+    fletch_audio.set_bus_effect(.Music, 1u32, .None)
     unload_sound_slot(mut st.sfx_waterfall_loop_id)
     st.wf_intensity = 0.0f32
     st.saw_intensity = 0.0f32

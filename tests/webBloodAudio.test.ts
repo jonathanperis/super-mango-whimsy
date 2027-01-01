@@ -777,4 +777,42 @@ describe('BloodWebAudio PR #30 parity', () => {
       globalThis.fetch = prevFetch;
     }
   });
+
+  test('visibilitychange resumes iOS Safari interrupted AudioContext after unlock', async () => {
+    const env = createMockAudioEnv();
+    let visHandler: (() => void) | null = null;
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const prevDocument = (globalThis as { document?: unknown }).document;
+    const prevFetch = globalThis.fetch;
+    (globalThis as { window?: unknown }).window = { AudioContext: env.MockAudioContext };
+    (globalThis as { document?: unknown }).document = {
+      hidden: false,
+      addEventListener: (ev: string, fn: () => void) => {
+        if (ev === 'visibilitychange') visHandler = fn;
+      },
+      removeEventListener: (ev: string, fn: () => void) => {
+        if (ev === 'visibilitychange' && visHandler === fn) visHandler = null;
+      },
+    };
+    globalThis.fetch = env.mockFetch as unknown as typeof fetch;
+    try {
+      const audio = new BloodWebAudio('./');
+      audio.unlock(0, false);
+      await new Promise((r) => setTimeout(r, 20));
+      const ctx = (audio as unknown as { ctx: { state: string } }).ctx;
+      expect(ctx.state).toBe('running');
+      ctx.state = 'interrupted';
+      const before = env.getResumeCalls();
+      expect(visHandler).toBeTruthy();
+      visHandler!();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(env.getResumeCalls()).toBe(before + 1);
+      expect(ctx.state).toBe('running');
+      audio.dispose();
+    } finally {
+      (globalThis as { window?: unknown }).window = prevWindow;
+      (globalThis as { document?: unknown }).document = prevDocument;
+      globalThis.fetch = prevFetch;
+    }
+  });
 });
