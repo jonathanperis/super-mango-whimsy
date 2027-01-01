@@ -888,6 +888,48 @@ pub fn sanitize_initial_morph_weights(key: str, raw: [f32]) -> Vec<f32> {
     out
 }
 
+/// Gently lowers hero `"mango"`'s warm-peach `MangoBellyPatch` top rim flush along the
+/// red `MangoShell` so `MouthSmile` has crisp crimson-red separation at dead center.
+/// Uses the exact warm-peach vertex color signature (0 false positives on cheek blushes).
+pub fn refine_mango_belly_clearance(mut m: fletch_3d.Mesh3D) {
+    let vlen = m.vertices.len()
+    let b_count: u64 = 0u64
+    let min_y: f32 = 999.0f32
+    let max_y: f32 = -999.0f32
+    for vi in 0..vlen {
+        let c = m.vertices[vi].color
+        if c.r >= 180u8 && c.g >= 40u8 && c.g.to_i32() > c.b.to_i32() + 6i32 {
+            let py = m.vertices[vi].pos.y
+            if py < min_y { min_y = py }
+            if py > max_y { max_y = py }
+            b_count = b_count + 1u64
+        }
+    }
+    let b_yspan = max_y - min_y
+    if b_count < 4u64 || b_yspan <= 0.05f32 { return }
+    let pivot_y = max_y - 0.08f32 * b_yspan
+    for vi in 0..vlen {
+        let c = m.vertices[vi].color
+        if c.r >= 180u8 && c.g >= 40u8 && c.g.to_i32() > c.b.to_i32() + 6i32 {
+            let p = m.vertices[vi].pos
+            let t = std.f32.clamp((p.y - min_y) / b_yspan, 0.0f32, 1.0f32)
+            let t2 = t * t
+            let ang = -0.12f32 * t2
+            let ca = std.f32.cos(ang)
+            let sa = std.f32.sin(ang)
+            let dy = p.y - pivot_y
+            let nx = (p.x * ca - dy * sa) * (1.0f32 - 0.025f32 * t2)
+            let ny = pivot_y + p.x * sa + dy * ca
+            m.vertices[vi].pos = math.Vec3.new(nx, ny, p.z)
+            let n = m.vertices[vi].normal
+            let rn = math.Vec3.new(n.x * ca - n.y * sa, n.x * sa + n.y * ca, n.z).normalize_or_zero()
+            if rn.length_sq() > 1e-6f32 {
+                m.vertices[vi].normal = rn
+            }
+        }
+    }
+}
+
 /// Widens and lifts hero `"mango"` `MouthSmile` (`index 2`) cleanly above the peach belly rim
 /// while tucking outer tips below the eye ovals for crisp 720p readability without clipping.
 pub fn refine_mango_smile_morph_target(base_mesh: view fletch_3d.Mesh3D, mut targets: Vec<fletch_3d.MorphTarget>) {
@@ -911,9 +953,9 @@ pub fn refine_mango_smile_morph_target(base_mesh: view fletch_3d.Mesh3D, mut tar
             let sz = bp.z + d.z
             let u = std.f32.clamp(sz / half_w, -1.0f32, 1.0f32)
             let u2 = u * u
-            let new_z = sz * 1.20f32
-            let new_y = sy + 0.175f32 * half_w - 0.325f32 * half_w * u2
-            let new_x = sx + 0.025f32 * half_w - 0.030f32 * half_w * u2
+            let new_z = sz * 1.18f32
+            let new_y = sy + 0.140f32 * half_w - 0.220f32 * half_w * u2
+            let new_x = sx + 0.025f32 * half_w - 0.028f32 * half_w * u2
             targets[2].pos_deltas[vi] = math.Vec3.new(new_x - bp.x, new_y - bp.y, new_z - bp.z)
         }
     }
@@ -988,6 +1030,9 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
                     carapace_h.push(-1.0f32)
                 }
             }
+        }
+        if key == "mango" && vlen > 0u64 {
+            refine_mango_belly_clearance(mut base_m)
         }
         let sk_w: fletch_3d.SkinWeights = match anim.parts[i].skin {
             .Some(w) => w.clone(),
