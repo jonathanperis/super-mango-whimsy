@@ -10,10 +10,6 @@ const CANONICAL_NAV_KEYS = new Set([
   './editor/index.html',
   './about/',
   './about/index.html',
-  './blood/',
-  './blood/index.html',
-  './blood/editor/',
-  './blood/editor/index.html',
 ]);
 
 function offlineResponse() {
@@ -52,10 +48,6 @@ const CORE_ASSETS = [
   './editor/index.html',
   './about/',
   './about/index.html',
-  './blood/',
-  './blood/index.html',
-  './blood/editor/',
-  './blood/editor/index.html',
   './manifest.webmanifest',
   './fonts/fredoka-latin.woff2',
   './ui/icon_heart.svg',
@@ -63,7 +55,7 @@ const CORE_ASSETS = [
   './ui/icon_192.png',
 ];
 
-const CACHEABLE_EXT = /\.(glb|webp|png|jpg|ogg|mp3|json|wasm|gz|js|css|svg|woff2|webmanifest)$/i;
+const CACHEABLE_EXT = /\.(glb|webp|png|jpg|mp3|json|wasm|gz|js|css|svg|woff2|webmanifest)$/i;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -174,17 +166,13 @@ self.addEventListener('fetch', (event) => {
   // Navigations: network-first so new deploys never serve stale HTML pointing at deleted chunks,
   // keeping /editor/ cached separately from ./index.html with offline fallback.
   if (req.mode === 'navigate') {
-    const isBloodEditorNav = /\/blood\/editor(?:\/(?:index\.html)?)?$/i.test(url.pathname);
-    const isBloodNav = !isBloodEditorNav && /\/blood(?:\/(?:index\.html)?)?$/i.test(url.pathname);
     const isAboutNav = /\/about(?:\/(?:index\.html)?)?$/i.test(url.pathname);
-    const isEditorNav = !isBloodEditorNav && /\/editor(?:\/(?:index\.html)?)?$/i.test(url.pathname);
-    const navCacheKey = isEditorNav ? './editor/index.html' : './index.html';
-    const navKey = isAboutNav ? './about/index.html' : navCacheKey;
-    const resolvedNavKey = isBloodEditorNav
-      ? './blood/editor/index.html'
-      : isBloodNav
-        ? './blood/index.html'
-        : navKey;
+    const isEditorNav = /\/editor(?:\/(?:index\.html)?)?$/i.test(url.pathname);
+    const resolvedNavKey = isAboutNav
+      ? './about/index.html'
+      : isEditorNav
+        ? './editor/index.html'
+        : './index.html';
     const scopeBase = self.registration?.scope || self.location.href;
     const scopePath = new URL(scopeBase).pathname;
     const relPath = url.pathname.startsWith(scopePath)

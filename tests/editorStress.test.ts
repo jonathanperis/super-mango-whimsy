@@ -15,7 +15,6 @@ import {
   listEntityRefs,
   searchEntities,
 } from '../src/editor/state';
-import { StudioViewport3D, type Viewport3DMemorySnapshot } from '../src/editor/viewport3d';
 import {
   decodeLevelShareCode,
   decodeLevelShareCodeSync,
@@ -761,87 +760,5 @@ describe('Deterministic 50-Seed PRNG EditorStore Mutation Fuzzing', () => {
       const roundTripped = decodeLevelShareCodeSync(encodeLevelShareCodeSync(store.level));
       assertAllNumbersFinite(roundTripped, `seed=${seed} roundTrip`);
     }
-  });
-});
-
-// ---------------------------------------------------------------------------
-// 4. StudioViewport3D Memory Snapshot, Rapid Sync Gating & Context-Loss Guard
-// ---------------------------------------------------------------------------
-
-describe('StudioViewport3D Memory Snapshot, Rapid Sync & Context Loss Lifecycle', () => {
-  test('exposes getMemorySnapshot() matching getStats(), handles webglcontextlost preventDefault/status, and cleans up rapid sync timers on dispose()', async () => {
-    const dom = installMockViewportDom();
-    activeDomRestore = dom;
-
-    const statusEvents: Array<{ status: string; detail?: string }> = [];
-    const toasts: Array<{ msg: string; variant?: string }> = [];
-    const container = (globalThis.document as unknown as { createElement: (t: string) => HTMLElement }).createElement('div');
-
-    const viewport = new StudioViewport3D(container, null, {
-      onStatusChange: (status, detail) => statusEvents.push({ status, detail }),
-      onToast: (msg, variant) => toasts.push({ msg, variant }),
-    });
-
-    await viewport.whenReady();
-
-    // Verify getMemorySnapshot() structure matches getStats()
-    const snap: Viewport3DMemorySnapshot = viewport.getMemorySnapshot();
-    const stats = viewport.getStats();
-    expect(snap).toEqual({
-      geometries: stats.geometries,
-      textures: stats.textures,
-      programs: stats.programCount,
-      calls: stats.calls,
-      tris: stats.tris,
-      rebuildCount: stats.rebuildCount,
-      contextLost: stats.contextLost,
-    });
-    expect(snap.contextLost).toBe(false);
-    expect(snap.rebuildCount).toBe(0);
-
-    // Rapid syncLevel burst across 20-screen mega-course and lighting moods never throws
-    const mega = build20ScreenMegaCourse();
-    for (let i = 0; i < 15; i++) {
-      const next = cloneLevelData(mega);
-      next.defaultLighting = LIGHTING_PRESETS[i % LIGHTING_PRESETS.length];
-      next.coins.push({ x: 300 + i * 24, y: 140 });
-      viewport.syncLevel(next);
-    }
-
-    // Dispatch cancelable webglcontextlost event on canvas
-    const canvas = (container as unknown as { children: Array<{ dispatchEvent: (e: Event) => boolean }> }).children[0];
-    expect(canvas).toBeDefined();
-
-    let defaultPrevented = false;
-    const lostEv = {
-      type: 'webglcontextlost',
-      defaultPrevented: false,
-      preventDefault() {
-        this.defaultPrevented = true;
-        defaultPrevented = true;
-      },
-    } as unknown as Event;
-
-    canvas.dispatchEvent(lostEv);
-    expect(defaultPrevented).toBe(true);
-    expect(viewport.getMemorySnapshot().contextLost).toBe(true);
-    expect(viewport.getStats().contextLost).toBe(true);
-    expect(
-      statusEvents.some((s) => s.status === 'error' && s.detail === 'WebGL context lost — restoring...'),
-    ).toBe(true);
-    expect(
-      toasts.some((t) => t.variant === 'warn' && t.msg.includes('WebGL context lost')),
-    ).toBe(true);
-
-    // Dispatch webglcontextrestored cleanly clears contextLost when diorama absent
-    canvas.dispatchEvent({ type: 'webglcontextrestored' } as unknown as Event);
-    expect(viewport.getMemorySnapshot().contextLost).toBe(false);
-
-    // dispose() clears timers, listeners, and detaches canvas cleanly (idempotent)
-    viewport.dispose();
-    viewport.dispose();
-    expect((container as unknown as { children: unknown[] }).children.length).toBe(0);
-    expect(viewport.isReady()).toBe(false);
-    expect(viewport.isSynced()).toBe(false);
   });
 });

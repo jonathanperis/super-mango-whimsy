@@ -81,11 +81,11 @@ describe('/about/ page: routes, build and PWA wiring', () => {
     expect(swSrc).toContain("const CACHE_NAME = 'super-mango-whimsy-__BUILD_HASH__';");
     expect(swSrc).toContain("'./editor/'");
     expect(swSrc).toContain("'./editor/index.html'");
-    expect(swSrc).toContain("isEditorNav ? './editor/index.html' : './index.html'");
+    expect(swSrc).toContain('isEditorNav');
     expect(swSrc).toContain("'./about/'");
     expect(swSrc).toContain("'./about/index.html'");
     expect(swSrc).toContain('isAboutNav');
-    expect(swSrc).toContain("const navKey = isAboutNav ? './about/index.html' : navCacheKey;");
+    expect(swSrc).toContain("const resolvedNavKey = isAboutNav");
 
     // Execute the real SW with an offline fake runtime and check which cache key each navigation falls back to.
     const listeners: Record<string, (ev: any) => void> = {};
@@ -318,8 +318,10 @@ describe('cross-page navigation links', () => {
     expect((chrome.match(/\.\.\/about\//g) ?? []).length).toBe(2);
   });
 
-  test('src/main.ts stays untouched by the About page (no about imports)', () => {
-    const main = read('src/main.ts');
+  test('src/web-blood/main.ts and shell.ts stay untouched by the About page (no about imports)', () => {
+    const main = read('src/web-blood/main.ts');
+    const shell = read('src/web-blood/shell.ts');
     expect(main).not.toMatch(/about\//i);
+    expect(shell).not.toMatch(/from\s+['"]\.\.\/about\//i);
   });
 });

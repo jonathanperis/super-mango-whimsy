@@ -61,7 +61,7 @@ import {
   recordWonderSeedCollected,
   updateGameRichPresence,
 } from '../platform/steamProgress';
-import { GpuPerfOverlay } from '../render/gpuProfiler';
+import { GpuPerfOverlay } from './gpuProfiler';
 import { resolveLevelBiomeId } from '../themes/registry';
 import { HudUI, type CampaignWorldTabInfo, type DrawerTabId, type TouchMode } from '../ui/hud';
 import { createThemeColorSync } from '../ui/themeColorSync';

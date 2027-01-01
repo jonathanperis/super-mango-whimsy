@@ -385,8 +385,7 @@ describe('Local Course Pack Library CRUD (smw_editor_packs_v1)', () => {
     expect(resaved.sharedLives).toBe(9);
     expect(resaved.scorePerLife).toBe(4000);
 
-    const electronMain = fs.readFileSync(path.join(ROOT, 'desktop', 'src', 'main.cjs'), 'utf8');
-    expect(electronMain).toContain('setWindowOpenHandler');
+    expect(fs.existsSync(path.join(ROOT, 'desktop', 'src', 'main.cjs'))).toBe(false);
     const packsModalSrc = fs.readFileSync(
       path.join(ROOT, 'src', 'editor', 'modals', 'packsModal.ts'),
       'utf8',
@@ -394,8 +393,8 @@ describe('Local Course Pack Library CRUD (smw_editor_packs_v1)', () => {
     expect(packsModalSrc).toContain('.smwpack,.pack.json,.json,application/json');
   });
 
-  test('src/main.ts and src/level/packCodec.ts contain zero src/editor/ imports', () => {
-    const mainSrc = fs.readFileSync(path.join(ROOT, 'src', 'main.ts'), 'utf8');
+  test('src/web-blood/shell.ts and src/level/packCodec.ts contain zero src/editor/ imports', () => {
+    const mainSrc = fs.readFileSync(path.join(ROOT, 'src', 'web-blood', 'shell.ts'), 'utf8');
     const packCodecSrc = fs.readFileSync(path.join(ROOT, 'src', 'level', 'packCodec.ts'), 'utf8');
     const hudSrc = fs.readFileSync(path.join(ROOT, 'src', 'ui', 'hud.ts'), 'utf8');
     expect(mainSrc).not.toMatch(/from\s+['"][^'"]*editor/i);

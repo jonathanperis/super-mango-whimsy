@@ -1,6 +1,6 @@
 # Third-party notices
 
-Super Mango Whimsy's source code (`src/`, `desktop/`, `scripts/`, `tests/`, and build
+Super Mango Whimsy's source code (`blood/`, `src/`, `scripts/`, `tests/`, and build
 configuration) is proprietary (All Rights Reserved); see [`LICENSE`](LICENSE).
 Public access to this repository is provided for viewing and reference only.
 Creative assets and third-party components retain the terms listed below.
@@ -27,9 +27,9 @@ Reserved) under [`LICENSE`](LICENSE), separate from third-party components.
 The font is distributed alongside its full license text in
 [`public/fonts/OFL-Fredoka.txt`](public/fonts/OFL-Fredoka.txt).
 
-## Runtime dependencies
+## Engine & toolchain dependencies
 
-| Package | License |
-|---|---|
-| `three` | MIT |
-| `steamworks.js` | MIT |
+| Component | Source / Purpose | License |
+|---|---|---|
+| Blood toolchain (`v0.0.22`) | Systems language compiler for native & Wasm32 targets | See upstream repository (`anomalyco/blood`) |
+| Fletch (`v0.1.0-beta.21`) | Cross-platform 3D/2D/audio/windowing engine (`blood/package.lock`) | See upstream repository (`jonathanperis/fletch`) |

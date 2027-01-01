@@ -13,11 +13,9 @@ Reproducible offline $0.00 pipeline producing:
       * micro_clay_detail_normal.ktx2
       * micro_felt_detail_normal.ktx2
       * craft_thickness_sss.ktx2
-  - Offline Basis Universal transcoder files under `desktop/assets-hd/basis/`.
   - `desktop/assets-hd/manifest.json` (preserving any `models` entries from pack_meshopt.mjs).
 
-Uses `--lower_left_maps_to_s0t0` so Three.js KTX2Loader CompressedTextures (flipY=false)
-match WebP (flipY=true) orientation 1:1. Enforces `< 250 MB` total pack ceiling.
+Uses `--lower_left_maps_to_s0t0` so KTX2 CompressedTextures match WebP orientation 1:1. Enforces `< 250 MB` total pack ceiling.
 """
 
 from __future__ import annotations
@@ -37,10 +35,8 @@ from PIL import Image
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 SRC_TEX_DIR = REPO_ROOT / "public" / "textures"
-BASIS_SRC_DIR = REPO_ROOT / "node_modules" / "three" / "examples" / "jsm" / "libs" / "basis"
 HD_ROOT = REPO_ROOT / "desktop" / "assets-hd"
 OUT_TEX_DIR = HD_ROOT / "textures"
-OUT_BASIS_DIR = HD_ROOT / "basis"
 MANIFEST_PATH = HD_ROOT / "manifest.json"
 MAX_PACK_BYTES = 250_000_000
 
@@ -405,32 +401,9 @@ def _dir_size_bytes(root: Path) -> int:
     return total
 
 
-def _copy_basis_transcoder() -> None:
-    OUT_BASIS_DIR.mkdir(parents=True, exist_ok=True)
-    for fname in ("basis_transcoder.js", "basis_transcoder.wasm"):
-        src = BASIS_SRC_DIR / fname
-        if not src.is_file():
-            raise FileNotFoundError(f"Missing Three.js Basis transcoder file: {src}")
-        shutil.copy2(src, OUT_BASIS_DIR / fname)
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Bake 2K KTX2 (UASTC) Steam HD Craft Pack")
-    parser.add_argument("--size", type=int, default=2048, help="Output texture size (default: 2048)")
-    parser.add_argument("--craft-size", type=int, default=1024, help="Shared craft micro-map size (default: 1024)")
-    parser.add_argument("--rdo-albedo", type=float, default=1.5, help="UASTC RDO lambda for sRGB textures")
-    parser.add_argument("--rdo-linear", type=float, default=1.8, help="UASTC RDO lambda for normal/rough/mask maps")
-    parser.add_argument("--uastc-quality", type=int, default=0, help="UASTC quality 0..4 (default: 0 for fast RDO-compressed 2K bakes)")
-    parser.add_argument("--rdo-height", type=float, default=2.2, help="UASTC RDO lambda for height maps")
-    parser.add_argument("--zcmp", type=int, default=5, help="Zstd supercompression level (default: 5)")
-    parser.add_argument("--skip-existing", action="store_true", help="Reuse existing valid .ktx2 outputs (> 1 KB)")
-    parser.add_argument("--workers", type=int, default=max(2, min(4, os.cpu_count() or 4)))
-    args = parser.parse_args()
-
     toktx = find_toktx()
     print(f"[steam-hd] Using toktx: {toktx}")
     OUT_TEX_DIR.mkdir(parents=True, exist_ok=True)
-    _copy_basis_transcoder()
 
     src_files = sorted(SRC_TEX_DIR.glob("*.webp"))
     if not src_files:

@@ -130,10 +130,18 @@ jobs:
             const fs = require("node:fs");
             const path = require("node:path");
             const zlib = require("node:zlib");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            for (const sect of ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"]) {
+              const deps = pkg[sect] || {};
+              for (const bad of ["three", "@types/three"]) {
+                if (bad in deps) throw new Error(`forbidden ${bad} in package.json ${sect}`);
+              }
+            }
             const dist = path.resolve("dist");
-            for (const reqHtml of ["index.html", "editor/index.html", "blood/index.html", "blood/editor/index.html", "about/index.html"]) {
+            for (const reqHtml of ["index.html", "editor/index.html", "about/index.html"]) {
               if (!fs.existsSync(path.join(dist, reqHtml))) throw new Error("missing dist/" + reqHtml);
             }
+            if (fs.existsSync(path.join(dist, "blood"))) throw new Error("unexpected dist/blood/");
             const leakedChunks = fs.readdirSync(path.join(dist, "assets")).filter((f) => /^(?:vendor-three|engine-shaders)/.test(f));
             if (leakedChunks.length > 0) throw new Error("unexpected Three.js chunks in dist/assets: " + leakedChunks.join(", "));
             const wasmGzPath = path.join(dist, "wasm/mango_web.wasm.gz");
@@ -178,11 +186,11 @@ jobs:
               }
               return { htmlWasm, wasmInJs: [...new Set(wasmInJs)], threeHits: [...new Set(threeHits)] };
             };
-            for (const r of ["index.html", "editor/index.html", "blood/index.html", "blood/editor/index.html", "about/index.html"]) {
+            for (const r of ["index.html", "editor/index.html", "about/index.html"]) {
               const res = crawl(r);
               if (res.threeHits.length > 0) throw new Error(`three leaked into ${r}: ${JSON.stringify(res)}`);
             }
-            for (const r of ["index.html", "editor/index.html", "blood/index.html", "blood/editor/index.html"]) {
+            for (const r of ["index.html", "editor/index.html"]) {
               const res = crawl(r);
               if (!res.htmlWasm && res.wasmInJs.length === 0) throw new Error(`mango_web.wasm missing from ${r}: ${JSON.stringify(res)}`);
             }
@@ -192,7 +200,7 @@ jobs:
             console.log(`web hygiene OK: dist=${total} B, wasmGz=${fs.statSync(wasmGzPath).size} B, wasmRaw=${rawWasm.byteLength} B, imports=0, exports=${exportsList.length}, threeChunks=0`);
           '
 
-      - name: Headless browser CI smoke (/, /editor/, /blood/, /blood/editor/)
+      - name: Headless browser CI smoke (/, /editor/, /about/)
         run: |
           set -euo pipefail
           which google-chrome || which chromium || which chromium-browser

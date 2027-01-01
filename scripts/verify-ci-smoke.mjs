@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Fast CI headless browser smoke gate for /, /blood/, and /blood/editor/.
+ * Fast CI headless browser smoke gate for /, /editor/, and /about/.
  * Pure Node built-ins (zero npm deps); runs on ubuntu-latest with Google Chrome (SwiftShader) or macOS (Metal).
  *
  * Usage:
@@ -59,7 +59,6 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
   '.mp3': 'audio/mpeg',
-  '.ogg': 'audio/ogg',
   '.txt': 'text/plain; charset=utf-8',
 };
 
@@ -556,21 +555,49 @@ async function main() {
       };
     };
 
+    const runAboutSmoke = async (routePath, label) => {
+      resetBucket(label);
+      await cdp.send('Page.navigate', { url: `${base}${routePath}` });
+      let aboutReady = false;
+      const tAb = Date.now();
+      while (Date.now() - tAb < READY_TIMEOUT_MS) {
+        aboutReady = Boolean(await evalJs(cdp, 'window.__ABOUT_READY__ === true', false));
+        if (aboutReady) break;
+        await sleep(200);
+      }
+      if (!aboutReady) throw new Error(`${label} did not reach window.__ABOUT_READY__`);
+      await collectCsp();
+      const threeHits = bucket.requestedUrls.filter((u) => /vendor-three|engine-shaders/i.test(u));
+      const ok =
+        aboutReady &&
+        threeHits.length === 0 &&
+        bucket.consoleErrors.length === 0 &&
+        bucket.pageErrors.length === 0 &&
+        bucket.failedRequests.length === 0 &&
+        bucket.cspViolations.length === 0;
+      return {
+        ok,
+        aboutReady,
+        threeRequests: threeHits,
+        consoleErrors: [...bucket.consoleErrors],
+        pageErrors: [...bucket.pageErrors],
+        failedRequests: [...bucket.failedRequests],
+        cspViolations: [...bucket.cspViolations],
+      };
+    };
+
     // 1. Production root `/` (Blood + Fletch Wasm32)
     const rootReport = await runGameSmoke('?backend=webgl2', '/', true);
     // 2. Production Studio `/editor/` (Blood + Fletch Wasm32)
     const editorReport = await runStudioSmoke('editor/?backend=webgl2', '/editor/', true);
-    // 3. Backwards-compatible `/blood/` alias
-    const bloodReport = await runGameSmoke('blood/?backend=webgl2', '/blood/', false);
-    // 4. Backwards-compatible `/blood/editor/` alias
-    const bloodEditorReport = await runStudioSmoke('blood/editor/?backend=webgl2', '/blood/editor/', false);
+    // 3. About showcase `/about/` (pure Canvas2D)
+    const aboutReport = await runAboutSmoke('about/', '/about/');
 
     const summary = {
-      ok: rootReport.ok && editorReport.ok && bloodReport.ok && bloodEditorReport.ok,
+      ok: rootReport.ok && editorReport.ok && aboutReport.ok,
       root: rootReport,
       editor: editorReport,
-      blood: bloodReport,
-      bloodEditor: bloodEditorReport,
+      about: aboutReport,
     };
     console.log(JSON.stringify(summary, null, 2));
     exitCode = summary.ok ? 0 : 1;

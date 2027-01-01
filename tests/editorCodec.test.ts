@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { AudioManager } from '../src/audio/audioManager';
 import { assetUrl, getAssetRoot } from '../src/core/assetBase';
 import {
   ALL_ASSETS_PRELOAD_LEVEL,
@@ -101,23 +100,12 @@ describe('assetBase & Multi-Page Asset Root Resolution', () => {
     expect(getAssetRoot('/about/')).toBe('../');
     expect(getAssetRoot('/about/index.html')).toBe('../');
     expect(getAssetRoot('/super-mango-whimsy/about/')).toBe('../');
-    expect(getAssetRoot('/blood/')).toBe('../');
-    expect(getAssetRoot('/blood/index.html')).toBe('../');
-    expect(getAssetRoot('/super-mango-whimsy/blood/')).toBe('../');
-    expect(getAssetRoot('/blood/editor/')).toBe('../../');
-    expect(getAssetRoot('/blood/editor/index.html')).toBe('../../');
-    expect(getAssetRoot('/super-mango-whimsy/blood/editor/')).toBe('../../');
 
     installMockWindow('/editor/');
     expect(getAssetRoot()).toBe('../');
-    expect(assetUrl('draco/')).toBe('../draco/');
     expect(assetUrl('./textures/terracotta_clay_normal.webp')).toBe('../textures/terracotta_clay_normal.webp');
     expect(assetUrl('/models/characters/mango.glb')).toBe('../models/characters/mango.glb');
     expect(assetUrl('https://cdn.example.com/a.glb')).toBe('https://cdn.example.com/a.glb');
-
-    const editorAudio = new AudioManager({ muted: true });
-    expect((editorAudio as unknown as { _baseUrl: string })._baseUrl).toBe('../audio/');
-    editorAudio.dispose();
 
     installMockWindow('/super-mango-whimsy/');
     expect(getAssetRoot()).toBe('./');
@@ -437,7 +425,9 @@ describe('Multi-Page Build & Service Worker Config Integrity', () => {
     expect(swSrc).toContain("const CACHE_NAME = 'super-mango-whimsy-__BUILD_HASH__';");
     expect(swSrc).toContain("'./editor/'");
     expect(swSrc).toContain("'./editor/index.html'");
-    expect(swSrc).toContain("isEditorNav ? './editor/index.html' : './index.html'");
+    expect(swSrc).toContain("isEditorNav");
+    expect(swSrc).toContain("'./editor/index.html'");
+    expect(swSrc).toContain("'./index.html'");
 
     const viteSrc = fs.readFileSync(path.join(ROOT, 'vite.config.ts'), 'utf8');
     expect(viteSrc).toContain("main: resolve(__dirname, 'index.html')");

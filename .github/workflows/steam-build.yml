@@ -1,21 +1,13 @@
-name: Build & Publish Steam Edition
+name: Build & Release Native Blood Editions
 
 on:
   workflow_dispatch:
     inputs:
       upload_to_steam:
-        description: Upload packaged depots to SteamPipe beta branch
+        description: Upload packaged native depots to SteamPipe beta branch
         required: false
         type: boolean
         default: false
-      runtime:
-        description: Runtime payload to upload when upload_to_steam is true
-        required: false
-        type: choice
-        default: native
-        options:
-          - electron
-          - native
   push:
     tags:
       - 'v*'
@@ -24,211 +16,6 @@ permissions:
   contents: read
 
 jobs:
-  build-linux:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.4"
-
-      - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: "22"
-
-      - name: Install web dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Install desktop dependencies
-        run: npm --prefix desktop ci
-
-      - name: Typecheck
-        run: bun run typecheck
-
-      - name: Run unit tests
-        run: bun test --timeout 15000
-
-      - name: Build lean Steam web payload
-        run: bun run build:steam
-
-      - name: Report dist-steam size
-        shell: bash
-        run: |
-          BYTES=$(du -sb dist-steam | awk '{print $1}')
-          echo "dist-steam bytes=$BYTES"
-
-      - name: Headless Electron smoke check
-        run: env -u ELECTRON_RUN_AS_NODE xvfb-run -a npm --prefix desktop run smoke
-
-      - name: Package Linux unpacked build
-        run: npm --prefix desktop run pack:linux
-
-      - name: Verify Linux package hygiene
-        shell: bash
-        run: |
-          UNPACKED="desktop/release/linux-unpacked/resources/app.asar.unpacked"
-          if find "$UNPACKED" -name 'steam_appid.txt' | grep -q .; then
-            echo "ERROR: steam_appid.txt must not be packaged in retail builds"
-            exit 1
-          fi
-          SW_DIST="$UNPACKED/node_modules/steamworks.js/dist"
-          if [ -d "$SW_DIST/win64" ] || [ -d "$SW_DIST/osx" ]; then
-            echo "ERROR: foreign OS steamworks.js binaries were not pruned"
-            exit 1
-          fi
-          test -x desktop/release/linux-unpacked/super-mango-whimsy-studio-desktop
-
-      - name: Archive Linux build (preserve POSIX permissions & symlinks)
-        run: tar -C desktop/release -czf desktop/release/steam-linux-unpacked.tar.gz linux-unpacked
-
-      - name: Upload Linux artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: steam-linux-unpacked
-          path: desktop/release/steam-linux-unpacked.tar.gz
-          retention-days: 7
-
-  build-windows:
-    runs-on: windows-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.4"
-
-      - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: "22"
-
-      - name: Install web dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Install desktop dependencies
-        run: npm --prefix desktop ci
-
-      - name: Typecheck
-        run: bun run typecheck
-
-      - name: Run unit tests
-        run: bun test --timeout 15000
-
-      - name: Build lean Steam web payload
-        run: bun run build:steam
-
-      - name: Report dist-steam size
-        shell: pwsh
-        run: |
-          $bytes = (Get-ChildItem -Recurse -File dist-steam | Measure-Object -Property Length -Sum).Sum
-          Write-Host "dist-steam bytes=$bytes"
-
-      - name: Package Windows unpacked build
-        run: npm --prefix desktop run pack:win
-
-      - name: Verify Windows package hygiene
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $winDir = "desktop/release/win-unpacked"
-          if (Get-ChildItem -Path $winDir -Recurse -Filter "steam_appid.txt" -ErrorAction SilentlyContinue) {
-            throw "ERROR: steam_appid.txt must not be packaged in retail builds"
-          }
-          $swDist = "$winDir/resources/app.asar.unpacked/node_modules/steamworks.js/dist"
-          if ((Test-Path "$swDist/linux64") -or (Test-Path "$swDist/osx")) {
-            throw "ERROR: foreign OS steamworks.js binaries were not pruned"
-          }
-          if (-not (Test-Path "$swDist/win64")) {
-            throw "ERROR: missing win64 steamworks.js binary directory"
-          }
-          if (-not (Test-Path "$winDir/Super Mango Whimsy Studio.exe")) {
-            throw "ERROR: missing Super Mango Whimsy Studio.exe"
-          }
-
-      - name: Upload Windows artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: steam-win-unpacked
-          path: desktop/release/win-unpacked/
-          retention-days: 7
-
-  build-macos:
-    runs-on: macos-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.4"
-
-      - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: "22"
-
-      - name: Install web dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Install desktop dependencies
-        run: npm --prefix desktop ci
-
-      - name: Typecheck
-        run: bun run typecheck
-
-      - name: Run unit tests
-        run: bun test --timeout 15000
-
-      - name: Build lean Steam web payload
-        run: bun run build:steam
-
-      - name: Report dist-steam size
-        shell: bash
-        run: |
-          BYTES=$(node -e "const fs=require('fs'),p=require('path');const walk=d=>fs.readdirSync(d,{withFileTypes:true}).reduce((s,e)=>s+(e.isDirectory()?walk(p.join(d,e.name)):fs.statSync(p.join(d,e.name)).size),0);console.log(walk('dist-steam'));")
-          echo "dist-steam bytes=$BYTES"
-
-      - name: Package macOS unpacked build
-        run: npm --prefix desktop run pack:mac
-
-      - name: Verify macOS package hygiene
-        shell: bash
-        run: |
-          MAC_DIR=$(ls -d desktop/release/mac* | head -n 1)
-          APP_DIR="$MAC_DIR/Super Mango Whimsy Studio.app"
-          UNPACKED="$APP_DIR/Contents/Resources/app.asar.unpacked"
-          if find "$UNPACKED" -name 'steam_appid.txt' | grep -q .; then
-            echo "ERROR: steam_appid.txt must not be packaged in retail builds"
-            exit 1
-          fi
-          SW_DIST="$UNPACKED/node_modules/steamworks.js/dist"
-          if [ -d "$SW_DIST/win64" ] || [ -d "$SW_DIST/linux64" ]; then
-            echo "ERROR: foreign OS steamworks.js binaries were not pruned"
-            exit 1
-          fi
-          test -d "$SW_DIST/osx"
-          test -x "$APP_DIR/Contents/MacOS/Super Mango Whimsy Studio"
-
-      - name: Archive macOS build (preserve POSIX permissions & symlinks)
-        shell: bash
-        run: |
-          MAC_BASENAME=$(basename "$(ls -d desktop/release/mac* | head -n 1)")
-          tar -C desktop/release -czf desktop/release/steam-macos-unpacked.tar.gz "$MAC_BASENAME"
-
-      - name: Upload macOS artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: steam-macos-unpacked
-          path: desktop/release/steam-macos-unpacked.tar.gz
-          retention-days: 7
-
   build-native-linux:
     runs-on: ubuntu-24.04
     steps:
@@ -343,8 +130,15 @@ jobs:
 
       - name: Check, ASan test Steam FFI, build, and smoke-test mango_mac
         working-directory: blood
+        env:
+          REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          if [[ "$REF_NAME" =~ ^v[0-9] ]]; then
+            APP_VERSION="${REF_NAME#v}"
+          else
+            APP_VERSION="1.0.0"
+          fi
           blood pkg fetch
           blood check apps/mango_mac/
           blood test --skip-tag display
@@ -352,7 +146,7 @@ jobs:
           APP_DIR="../dist-native/macos/Super Mango Whimsy.app"
           mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources/data" "$APP_DIR/Contents/Resources/tests/fixtures/blood-parity" "$APP_DIR/Contents/Resources/public"
           blood build mango_mac.main --release -o "$APP_DIR/Contents/MacOS/mango_mac"
-          cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
+          cat > "$APP_DIR/Contents/Info.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
@@ -368,9 +162,9 @@ jobs:
             <key>CFBundlePackageType</key>
             <string>APPL</string>
             <key>CFBundleShortVersionString</key>
-            <string>0.1.0</string>
+            <string>${APP_VERSION}</string>
             <key>CFBundleVersion</key>
-            <string>0.1.0</string>
+            <string>${APP_VERSION}</string>
             <key>NSHighResolutionCapable</key>
             <true/>
             <key>LSMinimumSystemVersion</key>
@@ -602,6 +396,10 @@ jobs:
           & $signtool.FullName sign /f $certPath /p $env:WIN_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 dist-native\windows\mango_win.exe
           Remove-Item -Force $certPath
 
+      - name: Archive native Windows build
+        shell: pwsh
+        run: Compress-Archive -Path dist-native/windows/* -DestinationPath dist-native/mango-native-windows.zip -Force
+
       - name: Upload native Windows artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -609,70 +407,73 @@ jobs:
           path: dist-native/windows/
           retention-days: 7
 
+      - name: Upload native Windows zip artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mango-native-windows-zip
+          path: dist-native/mango-native-windows.zip
+          retention-days: 7
+
+  github-release:
+    runs-on: ubuntu-latest
+    needs: [build-native-linux, build-native-macos, build-native-windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      - name: Download native Linux archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mango-native-linux
+          path: release-assets
+
+      - name: Download native macOS archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mango-native-macos
+          path: release-assets
+
+      - name: Download native Windows archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mango-native-windows-zip
+          path: release-assets
+
+      - name: Generate checksums and attach assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          (
+            cd release-assets
+            ls -lh
+            sha256sum mango-native-linux.tar.gz mango-native-macos.tar.gz mango-native-windows.zip > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          )
+          if gh release view "$TAG_NAME" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" release-assets/* --repo "$GH_REPO" --clobber
+          else
+            gh release create "$TAG_NAME" release-assets/* --repo "$GH_REPO" --title "Super Mango Whimsy ${TAG_NAME}" --generate-notes
+          fi
+
   steam-upload:
     runs-on: ubuntu-latest
     environment: steam-release
-    needs: [build-linux, build-windows, build-macos, build-native-linux, build-native-macos, build-native-windows]
-    if: (github.event_name == 'workflow_dispatch' && inputs.upload_to_steam == true) || startsWith(github.ref, 'refs/tags/v')
+    needs: [build-native-linux, build-native-macos, build-native-windows]
+    if: github.event_name == 'workflow_dispatch' && inputs.upload_to_steam == true
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Download Linux build (Electron)
-        if: inputs.runtime == 'electron'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: steam-linux-unpacked
-          path: desktop/release
-
-      - name: Extract Linux build preserving executable bits (Electron)
-        if: inputs.runtime == 'electron'
-        shell: bash
-        run: |
-          tar -C desktop/release -xzpf desktop/release/steam-linux-unpacked.tar.gz
-          rm -f desktop/release/steam-linux-unpacked.tar.gz
-          if [ ! -x desktop/release/linux-unpacked/super-mango-whimsy-studio-desktop ]; then
-            echo "ERROR: Linux executable bit missing after extraction"
-            exit 1
-          fi
-
-      - name: Download Windows build (Electron)
-        if: inputs.runtime == 'electron'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: steam-win-unpacked
-          path: desktop/release/win-unpacked
-
-      - name: Download macOS build (Electron)
-        if: inputs.runtime == 'electron'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: steam-macos-unpacked
-          path: desktop/release
-
-      - name: Extract macOS build preserving executable bits (Electron)
-        if: inputs.runtime == 'electron'
-        shell: bash
-        run: |
-          tar -C desktop/release -xzpf desktop/release/steam-macos-unpacked.tar.gz
-          rm -f desktop/release/steam-macos-unpacked.tar.gz
-          MAC_DIR=$(ls -d desktop/release/mac* | head -n 1)
-          if [ "$MAC_DIR" != "desktop/release/mac-unpacked" ]; then
-            rm -rf desktop/release/mac-unpacked
-            mv "$MAC_DIR" desktop/release/mac-unpacked
-          fi
-          test -f desktop/steam/depot_mac.vdf
-          test -x "desktop/release/mac-unpacked/Super Mango Whimsy Studio.app/Contents/MacOS/Super Mango Whimsy Studio"
-
       - name: Download Linux build (Native Blood)
-        if: inputs.runtime != 'electron'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: mango-native-linux
           path: desktop/release
 
       - name: Extract Linux build preserving executable bits (Native Blood)
-        if: inputs.runtime != 'electron'
         shell: bash
         run: |
           tar -C desktop/release -xzpf desktop/release/mango-native-linux.tar.gz
@@ -683,21 +484,18 @@ jobs:
           ! find desktop/release/linux-unpacked -name 'steam_appid.txt' | grep -q .
 
       - name: Download Windows build (Native Blood)
-        if: inputs.runtime != 'electron'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: mango-native-windows
           path: desktop/release/win-unpacked
 
       - name: Download macOS build (Native Blood)
-        if: inputs.runtime != 'electron'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: mango-native-macos
           path: desktop/release
 
       - name: Extract & verify macOS/Windows builds (Native Blood)
-        if: inputs.runtime != 'electron'
         shell: bash
         run: |
           tar -C desktop/release -xzpf desktop/release/mango-native-macos.tar.gz

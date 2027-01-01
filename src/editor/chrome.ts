@@ -68,7 +68,7 @@ import {
   type LayerId,
   type ToolMode,
 } from './state';
-import type { CameraPresetId } from './viewport3d';
+import type { CameraPresetId } from './viewportTypes';
 
 export type StudioViewMode = '2d' | 'split' | '3d';
 

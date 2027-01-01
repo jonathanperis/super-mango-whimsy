@@ -42,16 +42,15 @@ describe('Wave 17 Blood Web URL params & PWA/isolation invariants', () => {
     ).toBe('./editor/');
   });
 
-  test('blood/index.html declares PWA/iOS metadata and preserves noindex + CSP', () => {
-    const html = fs.readFileSync(path.join(REPO_ROOT, 'blood/index.html'), 'utf8');
-    expect(html).toContain('name="robots" content="noindex, nofollow"');
-    expect(html).toContain('http-equiv="Content-Security-Policy"');
-    expect(html).toContain('name="application-name" content="Super Mango Whimsy"');
-    expect(html).toContain('name="apple-mobile-web-app-capable" content="yes"');
-    expect(html).toContain('name="apple-mobile-web-app-status-bar-style" content="black-translucent"');
-    expect(html).toContain('name="apple-mobile-web-app-title" content="Super Mango Whimsy"');
-    expect(html).toContain('rel="apple-touch-icon" sizes="192x192" href="../ui/icon_192.png"');
-    expect(html).toContain('rel="manifest" href="../manifest.webmanifest"');
+  test('legacy /blood/ preview routes are removed and package.json has zero three deps', () => {
+    expect(fs.existsSync(path.join(REPO_ROOT, 'blood/index.html'))).toBe(false);
+    expect(fs.existsSync(path.join(REPO_ROOT, 'blood/editor/index.html'))).toBe(false);
+    const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
+    for (const sect of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+      const deps = pkg[sect] ?? {};
+      expect('three' in deps).toBe(false);
+      expect('@types/three' in deps).toBe(false);
+    }
   });
 
   test('src/web-blood/** has zero runtime three imports', () => {

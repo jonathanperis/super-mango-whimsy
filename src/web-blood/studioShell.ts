@@ -54,7 +54,7 @@ import {
   type ToolMode,
 } from '../editor/state';
 import { loadStudioLayoutPrefs, saveStudioLayoutPrefs } from '../editor/studioLayout';
-import type { CameraPresetId, Viewport3DStats } from '../editor/viewport3d';
+import type { CameraPresetId, Viewport3DStats } from '../editor/viewportTypes';
 import {
   buildRemixFromWorkshopContent,
   buildWorkshopTags,
@@ -104,7 +104,7 @@ import type { LevelData, LightingPreset, QualityTier } from '../level/types';
 import { findCampaignStage } from '../level/worlds';
 import { getAssetRoot } from '../core/assetBase';
 import { getPlatformBridge, shouldRegisterServiceWorker } from '../platform/bridge';
-import { GpuPerfOverlay, type GpuFrameTelemetry } from '../render/gpuProfiler';
+import { GpuPerfOverlay, type GpuFrameTelemetry } from './gpuProfiler';
 import {
   recordStudioSave,
   recordStudioVerified,
@@ -120,6 +120,116 @@ import {
   computeBloodEditCamX,
   getBloodCameraPreset,
 } from './studioGizmos';
+
+declare global {
+  interface Window {
+    __EDITOR_READY__?: boolean;
+    __EDITOR_ERROR__?: string;
+    __EDITOR_API__?: {
+      getStats: () => Record<string, unknown>;
+      getLevel: () => LevelData;
+      loadTemplate: (id: string) => boolean;
+      resetEmptyStage: (meta?: Partial<LevelData>) => void;
+      updateEntity: (ref: EntityRef, patch: Record<string, unknown>) => boolean;
+      updateLevelMeta: (patch: Partial<LevelData>) => void;
+      setLighting: (preset: LightingPreset) => void;
+      computeBalanceReport: () => ReturnType<EditorStore['computeBalanceReport']>;
+      exportTypeScript: (opts?: ExportTypeScriptOptions) => string;
+      setViewMode: (mode: StudioViewMode) => void;
+      setTool: (tool: ToolMode) => void;
+      setBrush: (kind: EntityKind) => void;
+      addEntity: (
+        kind: EntityKind,
+        x: number,
+        y: number,
+        overrides?: Record<string, unknown>,
+      ) => EntityRef | null;
+      stampCoinArc: (
+        x0: number,
+        y0: number,
+        x1: number,
+        y1: number,
+        count?: number,
+        arcHeightPx?: number,
+      ) => EntityRef[];
+      connectWire: (
+        fromRef: EntityRef,
+        toRef: EntityRef,
+        action?: 'reveal' | 'hide' | 'toggle' | 'activate_track',
+      ) => unknown;
+      addTrackNode: (trackIndex: number, x: number, y: number) => boolean;
+      attachToParent: (riderRef: EntityRef, parentRef: EntityRef) => boolean;
+      stampPrefab: (prefabId: string, xPx: number, yPx?: number) => EntityRef[];
+      saveSelectionAsCustomPrefab: (name?: string) => Promise<ReturnType<typeof loadCustomPrefabs>[number] | null>;
+      getCustomPrefabs: () => ReturnType<typeof loadCustomPrefabs>;
+      deleteCustomPrefab: (id: string) => ReturnType<typeof loadCustomPrefabs>;
+      undo: () => boolean;
+      redo: () => boolean;
+      runValidation: () => ReturnType<EditorStore['runValidationNow']>;
+      applyAutoResolve: () => number;
+      saveToLibrary: () => SavedStageEntry | null;
+      exportShareLinks: () => Promise<ShareLinksBundle>;
+      exportShareCardBlob: (opts?: { use3dShot?: boolean }) => Promise<{
+        width: number;
+        height: number;
+        sizeBytes: number;
+      }>;
+      toggleMute: () => boolean;
+      startPlaytest: (pos?: { x: number; y: number }) => Promise<void>;
+      stopPlaytest: () => GhostPoint[];
+      stopPlaytestAtCurrentPos: () => { ghost: GhostPoint[]; lastPos: { x: number; y: number } | null };
+      setPhysicsDebugEnabled: (enabled: boolean) => void;
+      setPlayTimeScale: (scale: 1 | 0.5 | 0.25) => void;
+      stepPlaySingleFrame: () => boolean;
+      getLastPausedPlayPos: () => { x: number; y: number } | null;
+      getPacingAnalysis: () => ReturnType<typeof analyzePacingByScreen>;
+      runReachabilityAudit: () => ReturnType<typeof auditLevelReachability>;
+      openRadialWheel: () => void;
+      wait3dReady: () => Promise<void>;
+      get3dStats: () => Viewport3DStats;
+      appendSegment: (segmentId: ComposerSegmentId, insertAtX?: number) => ReturnType<EditorStore['appendComposerSegment']>;
+      generateCourse: (recipeId: CourseRecipeId) => Promise<LevelData>;
+      searchEntities: (query: string) => ReturnType<typeof searchEntities>;
+      buildPackShareUrl: (name: string, stages?: LevelData[]) => Promise<string>;
+      getCreatorAccess: () => {
+        sealed: boolean;
+        isCreator: boolean;
+        isLocked: boolean;
+        creatorSeal: string | null;
+        creatorName: string | null;
+      };
+      unlockWithCreatorKey: (key: string) => boolean;
+      setCameraPreset: (id: CameraPresetId, snap?: boolean) => void;
+      getCameraPreset: () => CameraPresetId;
+      capture3dSnapshot: (w?: number, h?: number) => string | null;
+      getHistoryTimeline: () => ReturnType<EditorStore['getHistoryTimeline']>;
+      jumpToHistory: (index: number) => boolean;
+      setRulersVisible: (visible: boolean) => void;
+      isRulersVisible: () => boolean;
+      setCameraBookmark: (slot: CameraBookmarkSlot, label?: string) => ReturnType<BlueprintCanvas['setCameraBookmarkFromCurrent']>;
+      jumpToCameraBookmark: (slot: CameraBookmarkSlot) => boolean;
+      getPwaStatus: () => {
+        hasManifestLink: boolean;
+        manifestHref: string | null;
+        swSupported: boolean;
+        swControlled: boolean;
+        swScope: string | null;
+      };
+      setDirectEdit3d: (enabled: boolean) => void;
+      isDirectEdit3d: () => boolean;
+      get3dGizmoState: () => {
+        hasSelectionBox: boolean;
+        handleCount: number;
+        hasBrushGhost: boolean;
+        visualDragActive: boolean;
+      };
+      startEndlessWorkshop: () => Promise<EndlessRunSnapshot | null>;
+      stopEndlessWorkshop: () => void;
+      getEndlessSnapshot: () => EndlessRunSnapshot | null;
+      completeEndlessStage: (timeSec?: number, coinsCollected?: number) => EndlessRunSnapshot | null;
+    };
+  }
+}
 
 const STUDIO_QUALITY_KEY = 'smw_studio_quality_v1';
 const STUDIO_BEST_CLEAR_KEY = 'smw_studio_best_clears_v1';
@@ -1790,20 +1900,6 @@ export async function bootBloodStudio(): Promise<void> {
   if (initialPack) chrome.seedDraftPack(initialPack);
   if (bootNotice) chrome.setSavedToast(bootNotice.msg, bootNotice.variant);
 
-  // Rewrite /about/ anchors (including lazily opened modals such as Shortcuts) when served under /blood/editor/.
-  let aboutObserver: MutationObserver | null = null;
-  if (assetBase !== '../') {
-    const rewriteAboutLinks = () => {
-      document.querySelectorAll<HTMLAnchorElement>('a[href="../about/"]').forEach((a) => {
-        a.setAttribute('href', `${assetBase}about/`);
-      });
-    };
-    rewriteAboutLinks();
-    aboutObserver =
-      typeof MutationObserver !== 'undefined' ? new MutationObserver(() => rewriteAboutLinks()) : null;
-    aboutObserver?.observe(document.body, { childList: true, subtree: true });
-  }
-
   const slots = chrome.getSlots();
   canvas2d = new BlueprintCanvas(slots.canvas2dHost, store, {
     onCameraChange: (camCenterXPx, visibleWidthPx) => {
@@ -2854,7 +2950,6 @@ export async function bootBloodStudio(): Promise<void> {
     clearPackAdvanceTimer();
     cancelPendingAutosave();
     if (syncTimer !== null) window.clearTimeout(syncTimer);
-    aboutObserver?.disconnect();
     gamepadStudio.dispose();
     unsubStore();
     gpuPerfOverlay?.dispose();

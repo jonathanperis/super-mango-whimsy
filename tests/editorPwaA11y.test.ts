@@ -433,7 +433,9 @@ describe('Wave 8: Offline Installable Studio PWA Integrity', () => {
     expect(swSrc).toContain("const CACHE_NAME = 'super-mango-whimsy-__BUILD_HASH__';");
     expect(swSrc).toContain("'./editor/'");
     expect(swSrc).toContain("'./editor/index.html'");
-    expect(swSrc).toContain("isEditorNav ? './editor/index.html' : './index.html'");
+    expect(swSrc).toContain('isEditorNav');
+    expect(swSrc).toContain("'./editor/index.html'");
+    expect(swSrc).toContain("'./index.html'");
     expect(swSrc).toContain("'./ui/super_mango_whimsy_logo.webp'");
     expect(swSrc).toContain("'./ui/icon_192.png'");
     expect(swSrc).toMatch(/webmanifest\)\$\/i/);
@@ -587,9 +589,10 @@ describe('Wave 8: Offline Installable Studio PWA Integrity', () => {
     const gameRes = await gameRespPromise!;
     expect(await gameRes.text()).toBe('GAME_SHELL_HTML');
 
-    // 4. Dead Draco precache entries are removed from global CORE_ASSETS, while /blood/ Wasm is cacheable via CACHE_URLS (not BIOME_CACHE_NAME)
+    // 4. Dead Draco precache entries are removed from global CORE_ASSETS, while Wasm is cacheable via CACHE_URLS (not BIOME_CACHE_NAME)
     expect(swSrc).not.toContain('./draco/draco_decoder.wasm');
     expect(swSrc).not.toContain('./draco/draco_wasm_wrapper.js');
+    expect(swSrc).not.toContain('./blood/');
     expect(cacheMap.has(`${scopeUrl}wasm/mango_web.wasm.gz`)).toBe(false);
 
     const bloodWarmWait: Promise<unknown>[] = [];
@@ -598,10 +601,6 @@ describe('Wave 8: Offline Installable Studio PWA Integrity', () => {
         data: {
           type: 'CACHE_URLS',
           urls: [
-            './blood/',
-            './blood/index.html',
-            './blood/editor/',
-            './blood/editor/index.html',
             './wasm/mango_web.wasm.gz',
             './data/campaign_stages.json.gz',
           ],
@@ -614,36 +613,13 @@ describe('Wave 8: Offline Installable Studio PWA Integrity', () => {
     expect(cacheMap.has(`${scopeUrl}data/campaign_stages.json.gz`)).toBe(true);
     const biomeStore = cacheStores.get('super-mango-whimsy-biomes-__BUILD_HASH__');
     expect(biomeStore?.has(`${scopeUrl}wasm/mango_web.wasm.gz`) ?? false).toBe(false);
-
-    // 5. Offline navigation to /blood/ and /blood/editor/ resolves isolated shells
-    await cacheMap.set(`${scopeUrl}blood/index.html`, new Response('BLOOD_GAME_HTML', { status: 200 }));
-    await cacheMap.set(`${scopeUrl}blood/editor/index.html`, new Response('BLOOD_STUDIO_HTML', { status: 200 }));
-    let bloodNavPromise: Promise<Response> | null = null;
-    for (const fn of listeners.get('fetch') ?? []) {
-      fn({
-        request: { method: 'GET', mode: 'navigate', url: `${scopeUrl}blood/` },
-        respondWith: (p: Promise<Response>) => { bloodNavPromise = p; },
-      });
-    }
-    expect(await (await bloodNavPromise!).text()).toBe('BLOOD_GAME_HTML');
-
-    let bloodEditorNavPromise: Promise<Response> | null = null;
-    for (const fn of listeners.get('fetch') ?? []) {
-      fn({
-        request: { method: 'GET', mode: 'navigate', url: `${scopeUrl}blood/editor/` },
-        respondWith: (p: Promise<Response>) => { bloodEditorNavPromise = p; },
-      });
-    }
-    expect(await (await bloodEditorNavPromise!).text()).toBe('BLOOD_STUDIO_HTML');
   });
 
-  test('all 5 HTML entrypoints declare clean Content-Security-Policy meta tags without frame-ancestors', () => {
+  test('all 3 HTML entrypoints declare clean Content-Security-Policy meta tags without frame-ancestors', () => {
     const pages = [
       { file: 'index.html', strictScript: false },
       { file: 'editor/index.html', strictScript: false },
       { file: 'about/index.html', strictScript: false },
-      { file: 'blood/index.html', strictScript: true },
-      { file: 'blood/editor/index.html', strictScript: true },
     ];
     for (const { file, strictScript } of pages) {
       const html = fs.readFileSync(path.join(ROOT, file), 'utf8');
@@ -661,16 +637,16 @@ describe('Wave 8: Offline Installable Studio PWA Integrity', () => {
     }
   });
 
-  test('src/editor/main.ts registers ../sw.js cleanly, warms loaded Studio URLs, and exposes getPwaStatus()', () => {
-    const mainSrc = fs.readFileSync(path.join(ROOT, 'src/editor/main.ts'), 'utf8').replace(/\r\n/g, '\n');
-    expect(mainSrc).toContain("navigator.serviceWorker\n      .register('../sw.js', { scope: '../' })");
-    expect(mainSrc).toContain("postMessage({ type: 'CACHE_URLS', urls })");
-    expect(mainSrc).toContain('getPwaStatus: () => getPwaStatus()');
-    expect(mainSrc).toContain('hasManifestLink');
-    expect(mainSrc).toContain('manifestHref');
-    expect(mainSrc).toContain('swSupported');
-    expect(mainSrc).toContain('swControlled');
-    expect(mainSrc).toContain('swScope');
+  test('src/web-blood/studioShell.ts registers ../sw.js cleanly and exposes getPwaStatus()', () => {
+    const studioSrc = fs.readFileSync(path.join(ROOT, 'src/web-blood/studioShell.ts'), 'utf8').replace(/\r\n/g, '\n');
+    expect(studioSrc).toContain('registerStudioServiceWorker(assetBase)');
+    expect(studioSrc).toContain('registeredSwScope');
+    expect(studioSrc).toContain('getPwaStatus,');
+    expect(studioSrc).toContain('hasManifestLink');
+    expect(studioSrc).toContain('manifestHref');
+    expect(studioSrc).toContain('swSupported');
+    expect(studioSrc).toContain('swControlled');
+    expect(studioSrc).toContain('swScope');
   });
 });
 

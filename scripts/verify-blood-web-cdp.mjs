@@ -65,7 +65,6 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
   '.mp3': 'audio/mpeg',
-  '.ogg': 'audio/ogg',
   '.txt': 'text/plain; charset=utf-8',
 };
 
@@ -288,8 +287,8 @@ async function hashCanvasSample(cdp) {
 }
 
 async function main() {
-  const baseUrl = LIVE_URL || `http://127.0.0.1:${PORT}/blood/`;
-  const assetRootUrl = /\/blood\/$/.test(baseUrl) ? new URL('../', baseUrl).toString() : baseUrl;
+  const baseUrl = LIVE_URL || `http://127.0.0.1:${PORT}/`;
+  const assetRootUrl = baseUrl;
   const server = DIST_DIR ? await startStaticServer(DIST_DIR, PORT) : null;
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'smw-blood-cdp-'));
   const chromeArgs = [
@@ -512,7 +511,7 @@ async function main() {
       if (gpuErrors.length < 20 && !gpuErrors.includes(msg)) gpuErrors.push(msg);
     }
 
-    const aboutUrl = /\/blood\/$/.test(baseUrl) ? new URL('../about/', baseUrl).toString() : new URL('about/', baseUrl).toString();
+    const aboutUrl = new URL('about/', baseUrl).toString();
     const aboutRes = await fetch(aboutUrl);
     const nfRes = await fetch(new URL('nonexistent-404-check', baseUrl).toString());
     const report = {

@@ -1,6 +1,6 @@
 /**
  * Shared pure clear-condition evaluator used consistently by both the main game
- * (`src/main.ts`) and Studio 3D Playtest (`src/editor/viewport3d.ts`).
+ * and Level Studio playtest (`src/web-blood/studioShell.ts`).
  */
 import type { ClearConditionKind, LevelData } from './types';
 

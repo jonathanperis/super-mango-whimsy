@@ -1,6 +1,6 @@
 /**
- * Pure URL query & hash parser for Blood Web (`/blood/`) and Studio carry-over link builder.
- * Zero DOM or Three.js dependencies so `/blood/` and unit tests share one canonical path.
+ * Pure URL query & hash parser for Blood Web (`/`) and Studio carry-over link builder.
+ * Zero DOM dependencies so `/` and unit tests share one canonical path.
  */
 import type { LightingPreset } from '../level/types';
 import { CAMPAIGN_WORLDS } from '../level/worlds';
