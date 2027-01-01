@@ -1343,9 +1343,6 @@ priv fn build_stage_terrain_gpu_impl(
                     let ta_cliff = build_sculpted_cliff_kind(rx0, rx1, tier_a_top_y, -2.44f32, tier_a_top_y - 0.5f32, TIER_A_Z_CENTER, TIER_A_SCALE_Z, 0.18f32, .Rear, 0.46f32, 1.20f32, span_seed + 1400i32, biome_id)
                     append_mesh(mut turf_acc, ta_cap)
                     append_mesh(mut cliff_acc, ta_cliff)
-                    if has_velvet_turf {
-                        append_grass_shell_span(mut grass_shells_acc, rx0 + 0.06f32, rx1 - 0.06f32, tier_a_top_y, TIER_A_Z_CENTER, TIER_A_SCALE_Z, world_w3d)
-                    }
                     if is_meadow || biome_id == "canopy_glade" || is_skyway {
                         let tx_a = rx0 + 0.55f32
                         let ti_a: i32 = 0i32
@@ -1477,9 +1474,6 @@ priv fn build_stage_terrain_gpu_impl(
                 let ta_cliff = build_sculpted_cliff_kind(rx0, rx1, tier_a_top_y, -2.44f32, tier_a_top_y - 0.5f32, TIER_A_Z_CENTER, TIER_A_SCALE_Z, 0.18f32, .Rear, 0.46f32, 1.20f32, span_seed + 1400i32, biome_id)
                 append_mesh(mut turf_acc, ta_cap)
                 append_mesh(mut cliff_acc, ta_cliff)
-                if has_velvet_turf {
-                    append_grass_shell_span(mut grass_shells_acc, rx0 + 0.06f32, rx1 - 0.06f32, tier_a_top_y, TIER_A_Z_CENTER, TIER_A_SCALE_Z, world_w3d)
-                }
                 if is_meadow || biome_id == "canopy_glade" || is_skyway {
                     let tx_a = rx0 + 0.55f32
                     let ti_a: i32 = 0i32

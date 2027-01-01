@@ -427,9 +427,9 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let eff_wrap = select(select(select(params.wrap, 0.34, params.backdrop_mode > 0.5 && params.backdrop_mode < 1.5), 0.28, params.backdrop_mode > 1.5 && params.backdrop_mode < 2.5), 0.22, params.backdrop_mode > 2.5);
   let wrap_ndl = clamp((ndl + eff_wrap) / (1.0 + eff_wrap), 0.0, 1.0);
   var sh = 1.0;
-  if (wpos.z > -6.2) {
+  if (wpos.z > -4.6) {
     let sh_off = mix(0.016, 0.13, 1.0 - clamp(ndl, 0.0, 1.0));
-    let sh_far_fade = smoothstep(3.6, 6.2, -wpos.z);
+    let sh_far_fade = smoothstep(2.8, 4.6, -wpos.z);
     sh = mix(sample_shadow(wpos + n * sh_off), 1.0, sh_far_fade);
   }
   var sun_mix = mix(params.shadow_tint.xyz, vec3f(1.0), wrap_ndl * (0.28 + 0.72 * sh));
@@ -1288,7 +1288,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let alb = mix(day_alb, whimsy_alb, wm * 0.85);
 
   var sh = 1.0;
-  if (shell_t < 0.45) {
+  if (shell_t < 0.45 && wpos.z > -0.95) {
     let sh_off = mix(0.012, 0.08, 1.0 - clamp(dot(n, l), 0.0, 1.0));
     sh = sample_shadow(wpos + n * sh_off);
   }
@@ -1451,27 +1451,24 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   }
   let inv_res = vec2f(1.0 / max(frame.resolution.x, 1.0), 1.0 / max(frame.resolution.y, 1.0));
   var ao_mul = 1.0;
-  if (z0 < 23.0 && (params.ssao_strength > 0.001 || params.contact_strength > 0.001)) {
+  if (z0 < 18.2 && (params.ssao_strength > 0.001 || params.contact_strength > 0.001)) {
     let tx = params.ssao_radius_px * inv_res.x;
     let ty = params.ssao_radius_px * inv_res.y;
     var occ = dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(tx, 0.0), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
     occ += dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(-tx, 0.0), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
-    occ += dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(0.0, ty), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
-    occ += dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(0.0, -ty), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
-    occ += dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(tx * 0.707, ty * 0.707), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
-    occ += dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(-tx * 0.707, ty * 0.707), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
-    occ += dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(tx * 0.707, -ty * 0.707), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
-    occ += dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(-tx * 0.707, -ty * 0.707), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
-    let ao = clamp(1.0 - (occ * 0.125) * params.ssao_strength, 0.0, 1.0);
+    occ += dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(tx * 0.5, ty * 0.866), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
+    occ += dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(-tx * 0.5, ty * 0.866), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
+    occ += dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(tx * 0.5, -ty * 0.866), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
+    occ += dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(-tx * 0.5, -ty * 0.866), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
+    let ao = clamp(1.0 - (occ * 0.1666667) * params.ssao_strength, 0.0, 1.0);
     let sx = 0.65 * tx * 0.5;
     let sy = 0.76 * ty * 0.5;
     let cb = params.ssao_bias * 1.5;
-    var cs = dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(sx * 1.2, sy * 1.2), vec2f(0.0), vec2f(1.0))), cb);
-    cs = max(cs, dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(sx * 2.5, sy * 2.5), vec2f(0.0), vec2f(1.0))), cb));
-    cs = max(cs, dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(sx * 4.0, sy * 4.0), vec2f(0.0), vec2f(1.0))), cb));
-    cs = max(cs, dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(sx * 5.6, sy * 5.6), vec2f(0.0), vec2f(1.0))), cb));
+    var cs = dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(sx * 1.4, sy * 1.4), vec2f(0.0), vec2f(1.0))), cb);
+    cs = max(cs, dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(sx * 3.1, sy * 3.1), vec2f(0.0), vec2f(1.0))), cb));
+    cs = max(cs, dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(sx * 5.2, sy * 5.2), vec2f(0.0), vec2f(1.0))), cb));
     let csh = clamp(1.0 - cs * params.contact_strength * 0.65, 0.0, 1.0);
-    let ao_fade = 1.0 - smoothstep(19.0, 23.0, z0);
+    let ao_fade = 1.0 - smoothstep(15.2, 18.2, z0);
     ao_mul = mix(1.0, ao * csh, ao_fade);
   }
   if (params.max_blur_px <= 0.01) {
@@ -1481,7 +1478,7 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   let raw_coc = eval_coc(z0, params.focus_dist, params.near_range, params.far_range);
   let coc0 = select(raw_coc, smoothstep(0.16, 0.72, raw_coc), dz0 >= 0.0);
   let rad_px = coc0 * params.max_blur_px;
-  if (coc0 <= 0.015 || rad_px <= 0.25) {
+  if (coc0 <= 0.015 || rad_px <= 0.45) {
     return vec4f(clamp(c0.rgb * ao_mul, vec3f(0.0), vec3f(65504.0)), c0.a);
   }
   let rad_uv = inv_res * rad_px;

@@ -1285,7 +1285,7 @@ priv fn render_frame_core(
     let p_vy = if use_live { fw.char_state.vel.y.to_f64() } else { 0.0 }
     let p_spd = std.f64.hypot(p_vx, p_vy)
     r.interaction.stamp_player(mx3, my3, FLOOR_Z_CENTER.to_f64(), p_spd, p_vx, p_vy, step_fx.to_f64())
-    let extra_budget: u64 = if r.stage.biome == .ObsidianKeep || r.stage.biome == .MagmaBasalt || r.stage.biome == .StarlightWhimsy { 8u64 } else { 6u64 }
+    let extra_budget: u64 = if r.stage.biome == .MagmaBasalt || r.stage.biome == .StarlightWhimsy { 8u64 } else { 6u64 }
     let (extra, extra_cnt) = build_extra_lights_for_focus_budget(r.light_mgr, cam_x.to_f64(), extra_budget)
     r.last_extra_light_count = extra_cnt
 
@@ -1647,7 +1647,7 @@ priv fn render_frame_core(
             if r.kit.opaque_chunks.len() > 0u64 {
                 for ci in 0..r.kit.opaque_chunks.len() {
                     let ch = r.kit.opaque_chunks[ci]
-                    let margin = 18.0f32 + std.f32.max(0.0f32, -ch.min_z) * 0.5f32
+                    let margin = 9.5f32
                     if ch.max_x >= cam_x - margin && ch.min_x <= cam_x + margin && !ch.gpu.is_none() {
                         fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
                     }
@@ -2343,7 +2343,7 @@ priv fn snap_shadow_target(light_dir: math.Vec3, target: math.Vec3, extent: f32,
 }
 
 pub fn should_cast_opaque_kit_shadow(biome: mango_core.BiomeId) -> bool {
-    biome != .CanopyGlade && biome != .FrostbiteGlacier
+    biome != .CanopyGlade && biome != .FrostbiteGlacier && biome != .ObsidianKeep
 }
 
 pub fn build_snapped_csm(
