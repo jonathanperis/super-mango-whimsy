@@ -146,6 +146,8 @@ jobs:
             if (fs.existsSync(path.join(dist, "blood"))) throw new Error("unexpected dist/blood/");
             const leakedChunks = fs.readdirSync(path.join(dist, "assets")).filter((f) => /^(?:vendor-three|engine-shaders)/.test(f));
             if (leakedChunks.length > 0) throw new Error("unexpected Three.js chunks in dist/assets: " + leakedChunks.join(", "));
+            const deadFiles = fs.readdirSync(path.join(dist, "assets")).filter((f) => /(?:audio_worklet|demos\.)/i.test(f));
+            if (deadFiles.length > 0) throw new Error("unexpected dead demo/worklet files in dist/assets: " + deadFiles.join(", "));
             const wasmGzPath = path.join(dist, "wasm/mango_web.wasm.gz");
             if (!fs.existsSync(wasmGzPath)) throw new Error("missing dist/wasm/mango_web.wasm.gz");
             const rawWasm = zlib.gunzipSync(fs.readFileSync(wasmGzPath));
@@ -201,6 +203,11 @@ jobs:
             walk(dist);
             console.log(`web hygiene OK: dist=${total} B, wasmGz=${fs.statSync(wasmGzPath).size} B, wasmRaw=${rawWasm.byteLength} B, imports=0, exports=${exportsList.length}, threeChunks=0`);
           '
+
+      - name: Run post-build Wasm runtime & stage-gz tests
+        env:
+          REQUIRE_WASM_RUNTIME_TEST: '1'
+        run: bun test tests/webBloodWasmRuntime.test.ts tests/bloodCampaign35Stages.test.ts --timeout 15000
 
       - name: Headless browser CI smoke (/, /editor/, /about/)
         run: |
