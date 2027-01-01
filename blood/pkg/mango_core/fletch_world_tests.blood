@@ -1544,7 +1544,7 @@ test "Wave 15 P0 gameplay parity: climb, non-swimmable gap skim, lava sear, wind
     w_rs.moving_plats[0].active = false
     w_rs.sensors[0].active = false
     w_rs.keys_collected = 1u32
-    w_rs.checkpoint_keys_mask = 0u64
+    w_rs.checkpoint_keys_collected = []
     w_rs.respawn_at_checkpoint()
     assert w_rs.hearts == w_rs.max_hearts && !w_rs.game_over && !w_rs.wonder_active
     assert w_rs.moving_plats[0].active && w_rs.keys_collected == 0u32 && w_rs.sensors[0].active
@@ -1845,6 +1845,69 @@ test "Wave 33 fish clears overhead static float platform underside" {
     }
     assert saw_deflect
     assert max_fish_y <= plat_bottom_y - 0.44f32
+}
+
+test "wave49b_bridge_reset_keys64_goal_order_hidden_pswitch_and_checkpoint_reset" {
+    let dt = 1.0f32 / 60.0f32
+    let floor_y = wy(FLOOR_Y).to_f32()
+
+    // 1. Non-lethal pit fall resets collapsed bridges so w1_p1/w2_p1/w4_p3 bridges never stay vanished
+    let j_br = "{\"screen_count\":3,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[200],\"bridges\":[{\"x\":160,\"y\":252,\"brick_count\":4}]}"
+    let d_br = std.json.Doc.parse(j_br)?
+    let w_br = MangoFletchWorld.from_doc_node(d_br.root())
+    w_br.bridges[0].planks[0].active = false
+    let _ = apply_player_damage_from(mut w_br, 0.0f32, true)
+    assert w_br.hearts == 2u32 && w_br.bridges[0].planks[0].active
+
+    // 2. Keys at sensor index >= 64 persist across checkpoint respawn
+    let coins_s = ""
+    for i in 0..70u32 {
+        if i > 0u32 { coins_s.push(",") }
+        coins_s.push("{\"x\":${120u32 + i * 2u32},\"y\":120}")
+    }
+    let j_k64 = "{\"screen_count\":4,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"coins\":[${coins_s}],\"checkpoints\":[{\"x\":400,\"y\":252}],\"keys\":[{\"x\":400,\"y\":232}]}"
+    let d_k64 = std.json.Doc.parse(j_k64)?
+    let w_k64 = MangoFletchWorld.from_doc_node(d_k64.root())
+    w_k64.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(400.0).to_f32(), floor_y + 0.02f32, 0.08f32))
+    let _ = w_k64.step(MangoFletchInput {}, dt)
+    assert w_k64.keys_collected == 1u32
+    assert w_k64.checkpoint_keys_collected.len() == 1u64 && w_k64.checkpoint_keys_collected[0] >= 64u64
+    w_k64.respawn_at_checkpoint()
+    assert w_k64.keys_collected == 1u32
+
+    // 3. Same-tick goal + spike blocks .NoDamage win (goal evaluated after hazard loop)
+    let j_gs = "{\"screen_count\":3,\"clear_condition\":\"no_damage\",\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"last_star\":{\"x\":200,\"y\":232},\"spike_rows\":[{\"x\":184,\"y\":236,\"tile_count\":2}]}"
+    let d_gs = std.json.Doc.parse(j_gs)?
+    let w_gs = MangoFletchWorld.from_doc_node(d_gs.root())
+    w_gs.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(200.0).to_f32(), floor_y + 0.02f32, 0.08f32))
+    let _ = w_gs.step(MangoFletchInput {}, dt)
+    assert !w_gs.goal_reached && w_gs.hurt_count >= 1u32
+
+    // 4. P-switch hidden by UID signal override cannot be triggered, while unhidden channel-1 P-switch still works
+    let j_hp = "{\"screen_count\":3,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"p_switches\":[{\"uid\":\"ps_hid\",\"x\":200,\"y\":232,\"duration\":5.0,\"channel\":1}]}"
+    let d_hp = std.json.Doc.parse(j_hp)?
+    let w_hp = MangoFletchWorld.from_doc_node(d_hp.root())
+    w_hp.signal_overrides.push(FwSignalOverride { uid: fw_uid_hash("ps_hid"), visible: false })
+    w_hp.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(wx(200.0).to_f32(), floor_y + 0.02f32, 0.08f32))
+    let _ = w_hp.step(MangoFletchInput {}, dt)
+    assert w_hp.p_switches_triggered == 0u32
+
+    // 5. respawn_at_checkpoint resets saws, spike_blocks, P-switch timer/mask, signal overrides, and sensor zones
+    let j_rst = "{\"screen_count\":3,\"player_start_x\":64,\"player_start_y\":252,\"floor_gaps\":[],\"circular_saws\":[{\"x\":240,\"y\":200}],\"rails\":[{\"layout\":\"HORIZ\",\"x\":100,\"y\":160,\"w\":4}],\"spike_blocks\":[{\"rail_index\":0,\"t_offset\":0.0}],\"sensors\":[{\"x\":150,\"y\":200,\"w\":64,\"h\":64,\"once\":true}]}"
+    let d_rst = std.json.Doc.parse(j_rst)?
+    let w_rst = MangoFletchWorld.from_doc_node(d_rst.root())
+    w_rst.saws[0].pos.x = 99.0f32
+    w_rst.spike_blocks[0].detached = true
+    w_rst.p_switch_timer = 5.0f32
+    w_rst.p_switch_channel_mask = 2u8
+    w_rst.active_channel_mask = 4u8
+    w_rst.signal_overrides.push(FwSignalOverride { uid: 42u64, visible: false })
+    w_rst.sensor_zones[0].fired = true
+    w_rst.respawn_at_checkpoint()
+    assert w_rst.saws[0].pos.x == w_rst.saws[0].init_pos.x
+    assert !w_rst.spike_blocks[0].detached
+    assert w_rst.p_switch_timer == 0.0f32 && w_rst.p_switch_channel_mask == 0u8 && w_rst.active_channel_mask == 0u8
+    assert w_rst.signal_overrides.len() == 0u64 && !w_rst.sensor_zones[0].fired
 }
 
 test "wave49a_oom_json_dynamic_caps_and_channel_shift_safety" {

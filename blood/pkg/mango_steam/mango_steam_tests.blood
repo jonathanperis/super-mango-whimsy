@@ -244,3 +244,53 @@ test "PR74 shutdown zeroes mock stores and overlong cloud filenames are rejected
         shutdown()
     }
 }
+
+test "wave49b poll_event zeroing, input idx guard, lobby reclaim, ugc_set_dir cap, and 32 lazy workshop items" {
+    provide { MangoSteamSys } {
+        assert init_offline(480u32)
+        // 1. poll_event zeroes reused buffers so shorter lobby IDs never inherit stale digits
+        assert MangoSteamSys.push_mock_callback(333, 0, bytes_slice("999888777"), bytes_slice("111222333")) == 1
+        assert MangoSteamSys.push_mock_callback(333, 0, bytes_slice("42"), bytes_slice("7")) == 1
+        assert run_frame() == 2u32
+        let cb_out: [i32; 1] = [0]
+        let rs_out: [i32; 1] = [0]
+        let lb_out: [u8; 32] = [0u8; 32]
+        let fr_out: [u8; 32] = [0u8; 32]
+        assert MangoSteamSys.poll_event(mut cb_out, mut rs_out, mut lb_out, mut fr_out) == 1
+        assert lb_out[0] == '9' && lb_out[8] == '7'
+        assert MangoSteamSys.poll_event(mut cb_out, mut rs_out, mut lb_out, mut fr_out) == 1
+        assert lb_out[0] == '4' && lb_out[1] == '2' && lb_out[2] == 0u8
+        assert fr_out[0] == '7' && fr_out[1] == 0u8
+
+        // 2. input_trigger_vibration rejects idx >= 16 safely
+        assert MangoSteamSys.input_init() == 1
+        assert MangoSteamSys.input_trigger_vibration(16u32, 100u32, 100u32) == 0
+        assert MangoSteamSys.input_trigger_vibration(99u32, 100u32, 100u32) == 0
+
+        // 3. lobby_leave reclaims slot across >8 create/leave cycles
+        let lid: [u64; 1] = [0u64]
+        for _ in 0..12u32 {
+            assert MangoSteamSys.lobby_create(4, mut lid) == 1
+            assert MangoSteamSys.lobby_leave(lid[0]) == 1
+        }
+
+        // 4. ugc_set_dir rejects paths >= 256 bytes before truncation
+        let long_dir: Vec<u8> = Vec.filled(260u64, 'a')
+        long_dir.push('.')
+        long_dir.push('.')
+        assert MangoSteamSys.ugc_set_dir(long_dir) == 0
+
+        // 5. MAX_WORKSHOP_ITEMS=32 supports 10 items with lazy per-slot allocation under ASan
+        let fid: [u64; 1] = [0u64]
+        for i in 0..10u32 {
+            assert MangoSteamSys.ugc_create_item(mut fid) == 1
+            assert MangoSteamSys.ugc_submit_item(fid[0], bytes_slice("Item ${i}"), bytes_slice("stage"), 0, 2u32, bytes_slice("{}")) == 1
+        }
+        assert MangoSteamSys.ugc_query_count(0) == 10
+
+        // 6. Re-init cleans up cleanly
+        assert init_offline(480u32)
+        assert MangoSteamSys.ugc_query_count(0) == 0
+        shutdown()
+    }
+}

@@ -215,8 +215,9 @@ priv fn persist_cloud_progress(
     mango_core.upsert_cloud_entry(mut next_entries, "smw_blood_progress_v1", prog_json, next_ts)
     let payload = mango_core.serialize_cloud_envelope(next_entries, next_ts)
     let pb: [u8] = payload
-    let _ = mango_steam.MangoSteamSys.cloud_file_write("storage.json", pb)
-    cloud_entries = next_entries
+    if mango_steam.MangoSteamSys.cloud_file_write("storage.json", pb) > 0 {
+        cloud_entries = next_entries
+    }
 }
 
 priv fn parse_biome_str_studio(s: str) -> mango_core.BiomeId {
@@ -547,10 +548,10 @@ priv fn read_live_gameplay_input() -> (mango_core.MangoFletchInput, bool) needs 
         if std.f32.abs(ay) > 0.3f32 { climb_y = std.f32.clamp(-ay, -1.0f32, 1.0f32) }
         else if fletch_core.is_gamepad_button_down(0u32, .DpadUp) { climb_y = 1.0f32 }
         else if fletch_core.is_gamepad_button_down(0u32, .DpadDown) { climb_y = -1.0f32 }
-        if fletch_core.is_gamepad_button_pressed(0u32, .FaceDown) || fletch_core.is_gamepad_button_pressed(0u32, .FaceRight) { jump_pressed = true }
-        if fletch_core.is_gamepad_button_down(0u32, .FaceDown) || fletch_core.is_gamepad_button_down(0u32, .FaceRight) { jump_held = true }
+        if fletch_core.is_gamepad_button_pressed(0u32, .FaceDown) { jump_pressed = true }
+        if fletch_core.is_gamepad_button_down(0u32, .FaceDown) { jump_held = true }
         if fletch_core.is_gamepad_button_down(0u32, .FaceLeft) || fletch_core.is_gamepad_button_down(0u32, .FaceUp) || fletch_core.is_gamepad_button_down(0u32, .RightBumper) || fletch_core.get_gamepad_axis_movement(0u32, .RightTrigger) > 0.35f32 { sprint = true }
-        if fletch_core.is_gamepad_button_pressed(0u32, .LeftBumper) || fletch_core.get_gamepad_axis_movement(0u32, .LeftTrigger) > 0.35f32 { gp_pressed = true }
+        if fletch_core.is_gamepad_button_pressed(0u32, .FaceRight) || fletch_core.is_gamepad_button_pressed(0u32, .LeftBumper) || fletch_core.get_gamepad_axis_movement(0u32, .LeftTrigger) > 0.35f32 { gp_pressed = true }
         if fletch_core.is_gamepad_button_down(0u32, .DpadDown) { duck_held = true }
         if fletch_core.is_gamepad_button_pressed(0u32, .Start) { pause_pressed = true }
     }
@@ -708,8 +709,11 @@ priv fn upsert_stage_into_library(
     if !j_upd { library_jsons.push((sid, sj)) }
     let lib_out = serialize_library_entries_json(st.saved_library, library_jsons)
     let lib_b: [u8] = lib_out
-    let _ = save_bytes(tag, "studio_library.json", lib_b)
-    st.status_banner = "Saved ${st.doc.name} to library"
+    if save_bytes(tag, "studio_library.json", lib_b) {
+        st.status_banner = "Saved ${st.doc.name} to library"
+    } else {
+        st.status_banner = "Save failed: could not write studio_library.json"
+    }
 }
 
 priv fn build_endless_pool(
@@ -1361,9 +1365,9 @@ pub fn run_interactive(
         let _cb = mango_steam.run_frame()
         let ev_cb: [i32; 1] = [0]
         let ev_rs: [i32; 1] = [0]
-        let ev_lb: [u8; 64] = [0u8; 64]
-        let ev_fr: [u8; 64] = [0u8; 64]
         for _ev_i in 0..16u32 {
+            let ev_lb: [u8; 64] = [0u8; 64]
+            let ev_fr: [u8; 64] = [0u8; 64]
             if mango_steam.MangoSteamSys.poll_event(mut ev_cb, mut ev_rs, mut ev_lb, mut ev_fr) == 0 {
                 break
             }
@@ -1547,7 +1551,16 @@ pub fn run_interactive(
                     let parsed_dup: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(found_j)?) } catch { std.json.Bad { .. } => .None }
                     if parsed_dup is .Some(jd) {
                         let d_doc = mango_studio_core.StudioDoc.from_doc_node(jd.root())
-                        let nid = "${dupid}_copy_${st.saved_library.len() + 1u64}"
+                        let dup_idx = st.saved_library.len() + 1u64
+                        let nid = "${dupid}_copy_${dup_idx}"
+                        while true {
+                            let collides = for li in 0..st.saved_library.len() {
+                                if st.saved_library[li].id == nid { break true }
+                            } else { false }
+                            if !collides { break }
+                            dup_idx = dup_idx + 1u64
+                            nid = "${dupid}_copy_${dup_idx}"
+                        }
                         d_doc.id = nid.clone()
                         d_doc.name = "${d_doc.name} (Copy)"
                         d_doc.verbatim_json = ""
@@ -1562,8 +1575,11 @@ pub fn run_interactive(
                         library_jsons.push((nid, nj))
                         let lib_out = serialize_library_entries_json(st.saved_library, library_jsons)
                         let lib_b: [u8] = lib_out
-                        let _ = save_bytes(tag, "studio_library.json", lib_b)
-                        st.status_banner = "Duplicated saved stage"
+                        if save_bytes(tag, "studio_library.json", lib_b) {
+                            st.status_banner = "Duplicated saved stage"
+                        } else {
+                            st.status_banner = "Save failed: could not duplicate stage"
+                        }
                     }
                 }
             }
@@ -1591,8 +1607,11 @@ pub fn run_interactive(
                 library_jsons = next_j
                 let lib_out = serialize_library_entries_json(st.saved_library, library_jsons)
                 let lib_b: [u8] = lib_out
-                let _ = save_bytes(tag, "studio_library.json", lib_b)
-                st.status_banner = "Deleted saved stage"
+                if save_bytes(tag, "studio_library.json", lib_b) {
+                    st.status_banner = "Deleted saved stage"
+                } else {
+                    st.status_banner = "Save failed: could not update library"
+                }
             }
             if sr.start_endless_requested {
                 pack_runner.stop()
@@ -1692,8 +1711,15 @@ pub fn run_interactive(
                 st.active_clear_check_seg = sr.clear_check_segment_idx
                 fw = st.doc.to_fletch_world()
                 if sr.has_playtest_spawn {
-                    fw.char_state.pos.x = mango_core.wx(sr.playtest_spawn_x.to_f64()).to_f32()
-                    fw.char_state.pos.y = mango_core.wy(sr.playtest_spawn_y.to_f64()).to_f32()
+                    let sp_x = mango_core.wx(sr.playtest_spawn_x.to_f64()).to_f32()
+                    let sp_y = mango_core.wy(sr.playtest_spawn_y.to_f64()).to_f32()
+                    let sp_v = math.Vec3.new(sp_x, sp_y, 0.08f32)
+                    fw.char_state = fletch_physics3d.CharacterState3D.at(sp_v)
+                    fw.respawn_pos = sp_v
+                    fw.prev_player_pos = sp_v
+                    fw.render_alpha = 1.0f32
+                    fw.move_vx = 0.0f32
+                    let _ = fw.cw.set_transform(fw.player_collider, math.Vec3.new(sp_x, sp_y + 0.34f32, 0.08f32), math.Quat.IDENTITY)
                 }
                 cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
                 afb = mango_render.AudioFeedbackTracker.new()
@@ -1900,6 +1926,10 @@ pub fn run_interactive(
                         while sim_accum + 0.0007f32 >= fixed_dt && pt_steps < 4u32 {
                             sim_accum = std.f32.max(0.0f32, sim_accum - fixed_dt)
                             pt_steps = pt_steps + 1u32
+                            if hit_stop_timer > 0.0f32 {
+                                hit_stop_timer = std.f32.max(0.0f32, hit_stop_timer - fixed_dt)
+                                continue
+                            }
                             let step_inp = p_inp
                             step_inp.jump_pressed = pending_jump_press
                             step_inp.ground_pound_pressed = pending_gp_press
@@ -1912,8 +1942,12 @@ pub fn run_interactive(
                             let rep = fw.step(step_inp, fixed_dt)
                             st.playtest_step_count = st.playtest_step_count + 1u64
                             let _ = trigger_step_rumble(pt_prev_hurt, fw.hurt_count, pt_prev_stomps, rep)
+                            if rep.sensor_lighting_changed { renderer.apply_live_lighting(rep.sensor_lighting) }
+                            if rep.sensor_camera_zoom_changed { cam_rig.target_zoom = std.f32.clamp(rep.sensor_camera_zoom, 0.55f32, 1.85f32) }
                             audio.apply_step_feedback(mut afb, rep, fw.wonder_active, fw.hurt_count, 0u32)
                             renderer.on_step_fx(rep, fw, fixed_dt)
+                            if rep.bloom_hop_triggered { renderer.trigger_bloom_hop(rep.player_pos.x, rep.player_pos.y + 0.08f32) }
+                            if rep.hit_stop_sec > hit_stop_timer { hit_stop_timer = rep.hit_stop_sec }
                             mango_facing_right = rep.facing_dir >= 0i8
                             pose_driver.on_step(rep, t_sec, fixed_dt)
                             mango_render.update_mango_animation_and_morphs(mut bank, rep, step_inp.sprint, t_sec)
@@ -2008,7 +2042,7 @@ pub fn run_interactive(
                 let goal_y3 = mango_core.wy(renderer.stage.last_star.y_px.to_f64()).to_f32()
                 cam_rig.lookahead_vx_factor = fw.cam_lookahead_vx_factor
                 cam_rig.lookahead_max_px = fw.cam_lookahead_max
-                let live_cam = cam_rig.step_full(dt, t_sec, focus_x, focus_y, fw.char_state.vel.x * 48.0f32, -fw.char_state.vel.y * 48.0f32, fw.char_state.grounded, fw.on_climbable, fw.world_w3d, goal_x3, goal_y3, renderer.stage.has_last_star, fw.wonder_active, pose_driver.is_victory, pose_driver.victory_timer, false)
+                let live_cam = cam_rig.step_full(dt, t_sec, focus_x, focus_y, fw.char_state.vel.x * 48.0f32, -fw.char_state.vel.y * 48.0f32, fw.char_state.grounded, fw.on_climbable, fw.world_w3d, goal_x3, goal_y3, renderer.stage.has_last_star, fw.wonder_active, pose_driver.is_victory, pose_driver.victory_timer, hud.reduced_shake)
                 renderer.shake_amp = 0.0f32
                 if st.modal == .None && sr.preview_rect.w > 64 {
                     let pr_w = std.num.max(64, sr.preview_rect.w - 4).to_f32()
@@ -2300,6 +2334,7 @@ pub fn run_interactive(
             let hr = mango_studio.draw_campaign_hud(mut ui, vp, mut hud)
             if hr.settings_changed {
                 apply_native_graphics_options(mut renderer.config, hud.gfx_quality, hud.gfx_gtao, hud.gfx_dof, hud.gfx_bloom)
+                renderer.sync_dynamic_rts()
             }
             if hr.lighting_changed {
                 renderer.apply_live_lighting(lighting_preset_for_idx(hud.lighting_mood_idx))
@@ -2493,6 +2528,7 @@ pub fn run_interactive(
                 hud.paused = false; hud.victory = false; hud.game_over = false; hud.controls_help_open = false
                 campaign_score = 0u32
                 campaign_next_life_score = fw.score_per_life
+                campaign_lives = fw.initial_lives
                 prev_wonder_seed = false
                 sim_accum = 0.0f32; pending_jump_press = false; pending_gp_press = false
             }
@@ -2593,6 +2629,7 @@ pub fn run_interactive(
                 campaign_lives = fw.initial_lives
                 campaign_score = 0u32
                 campaign_next_life_score = fw.score_per_life
+                campaign_lives = fw.initial_lives
                 prev_wonder_seed = false
                 sim_accum = 0.0f32; pending_jump_press = false; pending_gp_press = false
                 let ls_mode = presence_mode_for_state(in_studio, st.mode, endless.is_active())

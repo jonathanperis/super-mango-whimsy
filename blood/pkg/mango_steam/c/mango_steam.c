@@ -13,6 +13,7 @@ typedef void *MangoDynLib;
 
 #include "mango_steam.h"
 
+#include <limits.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -67,7 +68,8 @@ typedef struct {
     int32_t visibility;
     int32_t subscribed;
     int32_t votes_up;
-    uint8_t content[MANGO_STEAM_MAX_WORKSHOP_MEM_CONTENT];
+    uint8_t *content;
+    size_t content_cap;
     size_t content_len;
     uint64_t updated_seq;
 } MangoWorkshopItem;
@@ -308,8 +310,15 @@ static void free_mock_stores(void) {
     g_cloud = NULL;
     free(g_lobbies);
     g_lobbies = NULL;
-    free(g_ugc);
-    g_ugc = NULL;
+    if (g_ugc) {
+        for (size_t i = 0u; i < MANGO_STEAM_MAX_WORKSHOP_ITEMS; i++) {
+            free(g_ugc[i].content);
+            g_ugc[i].content = NULL;
+            g_ugc[i].content_cap = 0u;
+        }
+        free(g_ugc);
+        g_ugc = NULL;
+    }
 }
 
 static void copy_slice_to_cstr(const uint8_t *src, size_t src_len, char *dst, size_t dst_cap) {
@@ -326,7 +335,7 @@ static void copy_slice_to_cstr(const uint8_t *src, size_t src_len, char *dst, si
 static int32_t write_cstr_out(const char *src, uint8_t *out, size_t cap) {
     if (!src) return 0;
     size_t n = strlen(src);
-    if (!out || cap == 0u) return (int32_t)n;
+    if (!out || cap == 0u) return n > (size_t)INT32_MAX ? INT32_MAX : (int32_t)n;
     size_t copy_n = n < cap ? n : cap;
     if (copy_n > 0u) memcpy(out, src, copy_n);
     return (int32_t)copy_n;
@@ -596,8 +605,12 @@ int32_t mango_steam_is_native_library_loaded(void) {
 }
 
 int32_t mango_steam_init(uint32_t app_id, int32_t allow_offline) {
-    unload_native_steam(g_native_online != 0);
-    reset_all_state();
+    if (g_initialized) {
+        mango_steam_shutdown();
+    } else {
+        unload_native_steam(g_native_online != 0);
+        reset_all_state();
+    }
 
     MangoDynLib lib = try_open_steam_lib();
     if (lib) {
@@ -721,14 +734,20 @@ uint32_t mango_steam_run_frame(void) {
 }
 
 int32_t mango_steam_poll_event(int32_t *out_cb_id, size_t cb_len, int32_t *out_reason, size_t reason_len, uint8_t *out_lobby, size_t lobby_cap, uint8_t *out_friend, size_t friend_cap) {
-    if (g_cb_ready_count == 0u) return 0;
+    if (!g_initialized || g_cb_ready_count == 0u) return 0;
     MangoCallbackEvent ev = g_cb_ready[g_cb_ready_head];
     g_cb_ready_head = (g_cb_ready_head + 1u) % 128u;
     g_cb_ready_count--;
     if (out_cb_id && cb_len > 0u) *out_cb_id = ev.cb_id;
     if (out_reason && reason_len > 0u) *out_reason = ev.reason;
-    if (out_lobby && lobby_cap > 0u) (void)write_cstr_out(ev.lobby, out_lobby, lobby_cap);
-    if (out_friend && friend_cap > 0u) (void)write_cstr_out(ev.friend_id, out_friend, friend_cap);
+    if (out_lobby && lobby_cap > 0u) {
+        memset(out_lobby, 0, lobby_cap);
+        (void)write_cstr_out(ev.lobby, out_lobby, lobby_cap > 1u ? lobby_cap - 1u : 1u);
+    }
+    if (out_friend && friend_cap > 0u) {
+        memset(out_friend, 0, friend_cap);
+        (void)write_cstr_out(ev.friend_id, out_friend, friend_cap > 1u ? friend_cap - 1u : 1u);
+    }
     return 1;
 }
 
@@ -992,7 +1011,8 @@ uint32_t mango_steam_input_get_connected_count(void) {
     if (g_input_init && g_native_online && g_native.input && g_native.input_get_connected) {
         uint64_t handles[16];
         int32_t n = g_native.input_get_connected(g_native.input, handles);
-        return n > 0 ? (uint32_t)n : 0u;
+        if (n <= 0) return 0u;
+        return n > 16 ? 16u : (uint32_t)n;
     }
     uint32_t c = 0u;
     for (int i = 0; i < 4; i++) if (g_controllers[i] > 0) c++;
@@ -1017,7 +1037,7 @@ void mango_steam_input_set_mock_controller(uint32_t idx, int32_t kind) {
     if (idx < 4u && kind >= 0 && kind <= 7) g_controllers[idx] = kind;
 }
 int32_t mango_steam_input_trigger_vibration(uint32_t idx, uint32_t left_u16, uint32_t right_u16) {
-    if (!g_input_init) return 0;
+    if (!g_input_init || idx >= 16u) return 0;
     uint32_t l = left_u16 > 65535u ? 65535u : left_u16;
     uint32_t r = right_u16 > 65535u ? 65535u : right_u16;
     if (g_native_online && g_native.input && g_native.input_get_connected && g_native.input_vibrate) {
@@ -1101,6 +1121,7 @@ int32_t mango_steam_overlay_activate(int32_t target_id, const uint8_t *arg, size
         if (target_id == 8 && g_native.friends_overlay_web) {
             char url[512];
             copy_slice_to_cstr(arg, arg_len, url, sizeof(url));
+            if (strncmp(url, "https://", 8u) != 0 && strncmp(url, "http://", 7u) != 0) return 0;
             g_native.friends_overlay_web(g_native.friends, url, 0);
         } else if (target_id == 9 && g_native.friends_overlay_web) {
             g_native.friends_overlay_web(g_native.friends, "https://steamcommunity.com/sharedfiles/workshoplegalagreement", 0);
@@ -1219,7 +1240,7 @@ int32_t mango_steam_lobby_leave(uint64_t lobby_id) {
         g_native.mm_leave_lobby(g_native.mm, lobby_id);
     }
     if (!lb) return 0;
-    lb->joined = 0;
+    memset(lb, 0, sizeof(*lb));
     (void)mango_steam_friends_set_rich_presence((const uint8_t *)"connect", 7u, (const uint8_t *)"", 0u);
     return 1;
 }
@@ -1370,7 +1391,8 @@ int32_t mango_steam_utils_show_gamepad_text_input(
     g_last_osk_max_chars = clamped;
     size_t limit = (size_t)clamped < cap ? (size_t)clamped : cap;
     size_t n = existing_len < limit ? existing_len : limit;
-    if (existing && out_buf && n > 0u) memcpy(out_buf, existing, n);
+    if (!out_buf || cap == 0u || (n > 0u && !existing)) return 0;
+    if (n > 0u) memcpy(out_buf, existing, n);
     return (int32_t)n;
 }
 
@@ -1445,7 +1467,9 @@ static void persist_ugc_index_if_configured(void) {
     }
     fputs("]\n", fp);
     if (fclose(fp) == 0) {
-        (void)rename(tmp_path, dst_path);
+        if (rename(tmp_path, dst_path) != 0) {
+            (void)remove(tmp_path);
+        }
     } else {
         (void)remove(tmp_path);
     }
@@ -1457,6 +1481,7 @@ void mango_steam_ugc_set_needs_legal_agreement(int32_t needs_agree) {
 
 int32_t mango_steam_ugc_set_dir(const uint8_t *dir, size_t dir_len) {
     char buf[256];
+    if (dir_len >= sizeof(buf)) return 0;
     copy_slice_to_cstr(dir, dir_len, buf, sizeof(buf));
     if (strstr(buf, "..") != NULL) return 0;
     strncpy(g_ugc_dir, buf, sizeof(g_ugc_dir) - 1u);
@@ -1509,7 +1534,15 @@ int32_t mango_steam_ugc_submit_item(
     it->subscribed = 1;
     it->votes_up = it->votes_up > 0 ? it->votes_up : 1;
     it->updated_seq = g_ugc_seq++;
-    if (content_len > 0u) memcpy(it->content, content, content_len);
+    if (content_len > 0u) {
+        if (content_len > it->content_cap) {
+            uint8_t *nb = (uint8_t *)realloc(it->content, content_len);
+            if (!nb) return 0;
+            it->content = nb;
+            it->content_cap = content_len;
+        }
+        memcpy(it->content, content, content_len);
+    }
     it->content_len = content_len;
     persist_ugc_index_if_configured();
     return 1;

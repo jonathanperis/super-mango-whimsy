@@ -1,9 +1,28 @@
 namespace mango_mac
 
+priv fn has_flag(args: [str], name: str) -> bool {
+    for i in 0..args.len() {
+        if args[i] == name { return true }
+    }
+    false
+}
+
+priv fn find_capture_dir(args: [str], flag_name: str, fallback: str) -> str {
+    for i in 0..args.len() {
+        if args[i] == flag_name && i + 1u64 < args.len() {
+            return args[i + 1u64].clone()
+        }
+    }
+    fallback.clone()
+}
+
 priv fn find_lobby_arg(args: [str]) -> str {
     for i in 0..args.len() {
         if (args[i] == "+connect_lobby" || args[i] == "--connect_lobby") && i + 1u64 < args.len() {
             return "+connect_lobby ${args[i + 1u64]}"
+        }
+        if args[i].starts_with("--connect_lobby=") {
+            return args[i].clone()
         }
     }
     ""
@@ -11,15 +30,9 @@ priv fn find_lobby_arg(args: [str]) -> str {
 
 pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
     let args = std.os.args()
-    let flag = if args.len() >= 1u64 { args[0u64] } else { "" }
-    let flag2 = if args.len() >= 2u64 { args[1u64] } else { "" }
-    let arg_path = if flag == "--capture-worlds" || flag == "--capture-1-1" || flag == "--capture-studio" {
-        if args.len() >= 2u64 { args[1u64].clone() } else { "/tmp/smw_out" }
-    } else {
-        if args.len() >= 3u64 { args[2u64].clone() } else { "/tmp/smw_out" }
-    }
     let lobby_arg = find_lobby_arg(args)
-    if flag == "--capture-worlds" || flag2 == "--capture-worlds" {
+    if has_flag(args, "--capture-worlds") {
+        let arg_path = find_capture_dir(args, "--capture-worlds", "/tmp/smw_out")
         provide { fletch_mac.MacSys, fletch_mac.Offscreen(1280u32, 720u32), fletch_mac.CoreAudio(48000u32, true) } {
             mango_runtime.run_capture_worlds(
                 "mango_mac",
@@ -30,7 +43,8 @@ pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
         }
         return
     }
-    if flag == "--capture-1-1" || flag2 == "--capture-1-1" {
+    if has_flag(args, "--capture-1-1") {
+        let arg_path = find_capture_dir(args, "--capture-1-1", "/tmp/smw_out")
         provide { fletch_mac.MacSys, fletch_mac.Offscreen(1280u32, 720u32), fletch_mac.CoreAudio(48000u32, true) } {
             mango_runtime.run_capture_1_1(
                 "mango_mac",
@@ -43,7 +57,8 @@ pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
         }
         return
     }
-    if flag == "--capture-studio" || flag2 == "--capture-studio" {
+    if has_flag(args, "--capture-studio") {
+        let arg_path = find_capture_dir(args, "--capture-studio", "/tmp/smw_out")
         provide { fletch_mac.MacSys, fletch_mac.Offscreen(1280u32, 720u32), fletch_mac.CoreAudio(48000u32, true), mango_steam.MangoSteamSys } {
             mango_runtime.run_capture_studio(
                 "mango_mac",
@@ -54,29 +69,29 @@ pub fn main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
         }
         return
     }
-    if flag == "--bench-ab" || flag2 == "--bench-ab" {
+    if has_flag(args, "--bench-ab") {
         mango_runtime.run_bench_ab("mango_mac")
         return
     }
-    if flag == "--play" || flag2 == "--play" {
+    if has_flag(args, "--play") {
         provide { fletch_mac.MacSys, fletch_mac.Window("Super Mango Whimsy", 1280u32, 720u32), fletch_mac.Platform, fletch_mac.CoreAudio(48000u32, false), mango_steam.MangoSteamSys } {
             mango_runtime.run_interactive("mango_mac", mango_runtime.InteractiveLaunchOptions {}, lobby_arg, { => })
         }
         return
     }
-    if flag == "--endless" || flag2 == "--endless" {
+    if has_flag(args, "--endless") {
         provide { fletch_mac.MacSys, fletch_mac.Window("Super Mango Whimsy - Endless", 1280u32, 720u32), fletch_mac.Platform, fletch_mac.CoreAudio(48000u32, false), mango_steam.MangoSteamSys } {
             mango_runtime.run_interactive("mango_mac", mango_runtime.InteractiveLaunchOptions { start_endless: true }, lobby_arg, { => })
         }
         return
     }
-    if flag == "--studio" || flag2 == "--studio" {
+    if has_flag(args, "--studio") {
         provide { fletch_mac.MacSys, fletch_mac.Window("Super Mango Studio", 1280u32, 720u32), fletch_mac.Platform, fletch_mac.CoreAudio(48000u32, false), mango_steam.MangoSteamSys } {
             mango_runtime.run_interactive("mango_mac", mango_runtime.InteractiveLaunchOptions { start_in_studio: true }, lobby_arg, { => })
         }
         return
     }
-    if flag == "--smoke" || flag2 == "--smoke" {
+    if has_flag(args, "--smoke") {
         provide { mango_steam.MangoSteamSys } { mango_runtime.run_smoke("mango_mac") }
         return
     }
