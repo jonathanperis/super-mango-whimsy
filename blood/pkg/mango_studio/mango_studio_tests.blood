@@ -1102,3 +1102,19 @@ test "wave37_gizmo_axes_clear_east_handle_and_narrow_lift" {
     let (no, nx_tip, _ny_tip) = move_gizmo_axes(min_narrow, max_narrow, .Platform)
     assert no.y > 0.70f32 && nx_tip.x > no.x + 0.65f32
 }
+
+test "wave49a_share_card_huge_tile_w_no_overflow_and_clips_to_box" {
+    let doc = mango_studio_core.StudioDoc.new_template(.SunpetalMeadow, "w49a_card", "Overflow Test")
+    doc.entities.push(mango_studio_core.StudioEntity {
+        id: 999u32,
+        kind: .Platform,
+        x_px: 10.0f32,
+        y_px: 120.0f32,
+        tile_w: 200000000u32,
+        tile_h: 200000000u32,
+        is_pillar: false,
+    })
+    let png_bytes = render_share_card_png(doc, doc.last_share_code)?
+    assert png_bytes.len() > 400u64
+    assert png_bytes[0] == 137u8 && png_bytes[1] == 80u8
+}

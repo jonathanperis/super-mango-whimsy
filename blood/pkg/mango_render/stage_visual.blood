@@ -238,7 +238,11 @@ pub struct StageVisualData {
 priv fn doc_f32(node: view std.json.DocNode, key: str, fallback: f32) -> f32 {
     match node.get(key) {
         .Some(v) => match v.as_f64() {
-            .Some(n) => n.to_f32(),
+            .Some(n) => {
+                if !std.f64.is_finite(n) { return fallback }
+                let f = n.to_f32()
+                if std.f32.is_finite(f) { f } else { fallback }
+            }
             .None => fallback,
         },
         .None => fallback,
@@ -248,11 +252,18 @@ priv fn doc_f32(node: view std.json.DocNode, key: str, fallback: f32) -> f32 {
 priv fn doc_u32(node: view std.json.DocNode, key: str, fallback: u32) -> u32 {
     match node.get(key) {
         .Some(v) => match v.as_f64() {
-            .Some(n) => if n >= 0.0 { n.to_u32() } else { fallback },
+            .Some(n) => {
+                if !std.f64.is_finite(n) || n < 0.0 { return fallback }
+                if n >= 4294967295.0 { 4294967295u32 } else { n.to_u32() }
+            }
             .None => fallback,
         },
         .None => fallback,
     }
+}
+
+priv fn doc_u32_clamped(node: view std.json.DocNode, key: str, fallback: u32, lo: u32, hi: u32) -> u32 {
+    std.num.clamp(doc_u32(node, key, fallback), lo, hi)
 }
 
 priv fn doc_str(node: view std.json.DocNode, key: str, fallback: str) -> str {
@@ -310,14 +321,21 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
         },
         .None => def_light,
     }
-    let screen_count = doc_u32(root, "screen_count", 5u32)
+    let screen_count = doc_u32_clamped(root, "screen_count", 5u32, 1u32, 64u32)
+    let world_w_px = mango_core.world_width_px(screen_count).to_f32()
 
     let floor_gaps_px: Vec<f32> = []
     if root.get("floor_gaps") is .Some(gaps) {
-        for i in 0..gaps.len() {
+        let gap_lim = std.num.min(256u64, gaps.len())
+        for i in 0..gap_lim {
             if gaps.at(i) is .Some(gv) {
                 if gv.as_f64() is .Some(gn) {
-                    floor_gaps_px.push(gn.to_f32())
+                    if std.f64.is_finite(gn) {
+                        let gx = gn.to_f32()
+                        if std.f32.is_finite(gx) && gx >= -48.0f32 && gx <= world_w_px + 96.0f32 {
+                            floor_gaps_px.push(gx)
+                        }
+                    }
                 }
             }
         }
@@ -330,8 +348,8 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
                 let surf = doc_str(pv, "surface", "terrace")
                 platforms.push(TerrainPlatformDesc {
                     x_px: doc_f32(pv, "x", 0.0f32),
-                    tile_width: doc_u32(pv, "tile_width", 1u32),
-                    tile_height: doc_u32(pv, "tile_height", 1u32),
+                    tile_width: doc_u32_clamped(pv, "tile_width", 1u32, 1u32, 64u32),
+                    tile_height: doc_u32_clamped(pv, "tile_height", 1u32, 1u32, 64u32),
                     is_pillar: surf == "pillar",
                     material_code: parse_platform_material_code(doc_str(pv, "material", "")),
                 })
@@ -484,7 +502,7 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
                 spike_rows.push(StageRowDesc {
                     x_px: doc_f32(item, "x", 0.0f32),
                     y_px: doc_f32(item, "y", 236.0f32),
-                    tile_count: doc_u32(item, "tile_count", 2u32),
+                    tile_count: doc_u32_clamped(item, "tile_count", 2u32, 1u32, 64u32),
                     uid_hash: mango_core.fw_uid_hash(doc_str(item, "uid", "")),
                     parent_uid_hash: mango_core.fw_uid_hash(doc_str(item, "parentUid", "")),
                 })
@@ -498,7 +516,7 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
                 spike_platforms.push(StageRowDesc {
                     x_px: doc_f32(item, "x", 0.0f32),
                     y_px: doc_f32(item, "y", 180.0f32),
-                    tile_count: doc_u32(item, "tile_count", 2u32),
+                    tile_count: doc_u32_clamped(item, "tile_count", 2u32, 1u32, 64u32),
                 })
             }
         }
@@ -510,7 +528,7 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
                 ladders.push(StageRowDesc {
                     x_px: doc_f32(item, "x", 0.0f32),
                     y_px: doc_f32(item, "y", 172.0f32),
-                    tile_count: doc_u32(item, "tile_count", 4u32),
+                    tile_count: doc_u32_clamped(item, "tile_count", 4u32, 1u32, 64u32),
                 })
             }
         }
@@ -522,7 +540,7 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
                 ropes.push(StageRowDesc {
                     x_px: doc_f32(item, "x", 0.0f32),
                     y_px: doc_f32(item, "y", 172.0f32),
-                    tile_count: doc_u32(item, "tile_count", 3u32),
+                    tile_count: doc_u32_clamped(item, "tile_count", 3u32, 1u32, 64u32),
                 })
             }
         }
@@ -534,7 +552,7 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
                 vines.push(StageRowDesc {
                     x_px: doc_f32(item, "x", 0.0f32),
                     y_px: doc_f32(item, "y", 168.0f32),
-                    tile_count: doc_u32(item, "tile_count", 3u32),
+                    tile_count: doc_u32_clamped(item, "tile_count", 3u32, 1u32, 64u32),
                     is_brown: doc_str(item, "vine_type", "green") == "brown",
                 })
             }
@@ -589,7 +607,7 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
                 bridges.push(StageBridgeDesc {
                     x_px: doc_f32(bv, "x", 0.0f32),
                     y_px: doc_f32(bv, "y", 172.0f32),
-                    brick_count: doc_u32(bv, "brick_count", 5u32),
+                    brick_count: doc_u32_clamped(bv, "brick_count", 5u32, 1u32, 64u32),
                 })
             }
         }
@@ -606,7 +624,7 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
                 float_platforms.push(StageFloatPlatDesc {
                     x_px: doc_f32(fpv, "x", 0.0f32),
                     y_px: doc_f32(fpv, "y", 180.0f32),
-                    tile_count: doc_u32(fpv, "tile_count", 3u32),
+                    tile_count: doc_u32_clamped(fpv, "tile_count", 3u32, 1u32, 64u32),
                     is_dynamic: fmode == "RAIL" || fmode == "CRUMBLE" || fmode == "WONDER_WAVE" || ftrack.len() > 0u64 || fch > 0u32 || fuid_h != 0u64,
                     uid_hash: fuid_h,
                 })
@@ -679,8 +697,8 @@ pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {
                     layout_kind,
                     x_px: doc_f32(rv, "x", 0.0f32),
                     y_px: doc_f32(rv, "y", 160.0f32),
-                    w_tiles: std.num.max(2u32, doc_u32(rv, "w", 2u32)),
-                    h_tiles: std.num.max(2u32, doc_u32(rv, "h", 2u32)),
+                    w_tiles: doc_u32_clamped(rv, "w", 2u32, 2u32, 64u32),
+                    h_tiles: doc_u32_clamped(rv, "h", 2u32, 2u32, 64u32),
                 })
             }
         }

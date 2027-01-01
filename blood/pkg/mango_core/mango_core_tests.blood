@@ -193,6 +193,60 @@ test "M1A level share-code round-trip, clear conditions, and pacing negatives" {
     assert !cf[0u64].is_gap && cf[0u64].measured_px == 176i64 && cf[0u64].max_reach_px == 108i64
 }
 
+test "wave49a_runners_cloud_lights_and_canonical_depth_hardening" {
+    // 1. CoursePackRunner saturates score/coins and computes extra lives in O(1) without hanging
+    let pack_r = CoursePackRunner.new()
+    let refs: Vec<PackStageRef> = [PackStageRef { id: "s1", name: "S1", biome: "sunpetal_meadow", smw1z_code: "", clear_digest: "" }]
+    let _ = pack_r.start("p1", "Pack", move refs, 3u32, 1000u32)
+    let (_, psnap_opt) = pack_r.on_stage_cleared(10.0f32, 4294967295u32)
+    assert psnap_opt is .Some(ps) && ps.score == 999999999u32 && ps.lives_remaining == 99u32
+
+    // 2. EndlessWorkshopRunner saturates score without overflow or loop hang
+    let er = EndlessWorkshopRunner.new(1u64)
+    let epool: Vec<EndlessStageEntry> = [EndlessStageEntry { id: "e1", title: "E1", author_name: "A", biome: "sunpetal_meadow", is_workshop: false, workshop_file_id: 0u64, stage_json: "" }]
+    let _ = er.start(move epool, 1u64)
+    let esnap_opt = er.on_stage_cleared(12.0f32, 100000000u32)
+    assert esnap_opt is .Some(es) && es.score == 999999999u32 && es.lives_remaining == 99u32
+
+    // 3. SteamProgressTracker clamps huge stats and rejects spoofed unlocked/official IDs
+    let tr = SteamProgressTracker.new()
+    let spoof = "{\"coins_collected\":4294967295,\"unlocked_ids\":[\"bad_id\",\"ach_first_clear\"],\"cleared_official_ids\":[\"fake_01\",\"fake_02\",\"w1_p1\",\"00_sandbox_01\"]}"
+    tr.hydrate_from_progress_json(spoof)
+    assert tr.stat_coins_collected == 1000000000u32
+    tr.record_coin_collected(50u32)
+    let _ = tr.to_progress_json("w1_p1")
+    assert tr.unlocked_ids.len() == 1u64 && tr.unlocked_ids[0] == "ach_first_clear"
+    assert tr.cleared_official_ids.len() == 2u64
+
+    // 4. LocalLightManager rejects +Inf radius and sanitizes NaN priority
+    let lm = LocalLightManager.new()
+    let nan_val = 0.0 / 0.0
+    let inf_val = 1.0 / 0.0
+    let linps: [LocalLightInput] = [
+        LocalLightInput { id: "inf_r", x: 1.0, y: 1.0, z: 0.0, radius: inf_val, color_hex: "#ffffff", intensity: 1.0, flicker_amp: 0.0, flicker_freq: 0.0, phase: 0.0, priority: 10.0, hero_shadow: true },
+        LocalLightInput { id: "nan_p", x: 2.0, y: 1.0, z: 0.0, radius: 3.0, color_hex: "#ffffff", intensity: 1.0, flicker_amp: nan_val, flicker_freq: nan_val, phase: nan_val, priority: nan_val, hero_shadow: true },
+        LocalLightInput { id: "ok", x: 2.1, y: 1.0, z: 0.0, radius: 3.0, color_hex: "#ffffff", intensity: 1.0, flicker_amp: 0.0, flicker_freq: 0.0, phase: 0.0, priority: 1.0, hero_shadow: true },
+    ]
+    assert lm.set_lights(linps, -2.0, 20.0) == 2u64
+    lm.update(0.5, 2.0)
+    assert lm.active_hero_count == 2u64
+    assert std.f64.is_finite(lm.hero_slots[0].intensity)
+
+    // 5. Pacing screen_count clamps safely on huge numbers
+    let huge_p = std.json.Doc.parse("{\"screen_count\":1000000000,\"floor_gaps\":[1e300]}")?
+    let pts = analyze_pacing_by_screen_from_doc(huge_p.root())
+    assert pts.len() == 64u64
+
+    // 6. canonical_doc_node_to_json caps nesting depth at 64 without stack overflow
+    let deep = ""
+    for _ in 0..80u32 { deep.push("[") }
+    deep.push("1")
+    for _ in 0..80u32 { deep.push("]") }
+    let ddoc = std.json.Doc.parse(deep)?
+    let djson = canonical_doc_node_to_json(ddoc.root())
+    assert djson.contains("null")
+}
+
 test "M5 cloud envelope serialization preserves foreign keys and hydrates SteamProgressTracker" {
     let remote_json = "{\"_meta\":{\"v\":2,\"updatedAt\":1000,\"keys\":{\"other_key\":1000,\"smw_blood_progress_v1\":1000}},\"other_key\":\"keep_me\",\"smw_blood_progress_v1\":\"{\\\"stages_cleared\\\":4,\\\"coins_collected\\\":120,\\\"unlocked_ids\\\":[\\\"ach_first_clear\\\",\\\"ach_key_master\\\"],\\\"cleared_official_ids\\\":[\\\"w1_p1\\\"],\\\"cleared_worlds\\\":[1]}\"}"
     let rb: [u8] = remote_json

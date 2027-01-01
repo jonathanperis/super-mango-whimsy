@@ -30,24 +30,84 @@ priv fn spawn_bouncepads_for_tier(
     }
 }
 
+priv fn fw_clamp_channel(node: view std.json.DocNode) -> u8 {
+    let raw_ch = fw_doc_u32(node, "channel", 0u32)
+    if raw_ch <= 7u32 { raw_ch.to_u8() } else { 0u8 }
+}
+
+priv fn arr_len_or_zero(lvl: view std.json.DocNode, key: str) -> u64 {
+    match lvl.get(key) {
+        .Some(a) => a.len(),
+        .None => 0u64,
+    }
+}
+
+priv fn estimate_world_caps(lvl: view std.json.DocNode, gap_count: u64) -> (u64, u64) {
+    let br_planks: u64 = 0u64
+    if lvl.get("bridges") is .Some(brs) {
+        for i in 0..brs.len() {
+            if brs.at(i) is .Some(bv) {
+                br_planks = br_planks + fw_doc_u32_clamped(bv, "brick_count", 5u32, 1u32, 64u32).to_u64()
+            }
+        }
+    }
+    let bodies: u64 = 16u64
+        + arr_len_or_zero(lvl, "spiders")
+        + arr_len_or_zero(lvl, "jumping_spiders")
+        + arr_len_or_zero(lvl, "birds")
+        + arr_len_or_zero(lvl, "faster_birds")
+        + arr_len_or_zero(lvl, "fish")
+        + arr_len_or_zero(lvl, "faster_fish")
+    let colliders: u64 = 64u64
+        + gap_count * 2u64
+        + arr_len_or_zero(lvl, "zones")
+        + arr_len_or_zero(lvl, "platforms")
+        + arr_len_or_zero(lvl, "float_platforms")
+        + br_planks
+        + arr_len_or_zero(lvl, "ladders")
+        + arr_len_or_zero(lvl, "vines")
+        + arr_len_or_zero(lvl, "ropes")
+        + arr_len_or_zero(lvl, "bouncepads_small")
+        + arr_len_or_zero(lvl, "bouncepads_medium")
+        + arr_len_or_zero(lvl, "bouncepads_high")
+        + arr_len_or_zero(lvl, "coins")
+        + arr_len_or_zero(lvl, "wonder_coins")
+        + arr_len_or_zero(lvl, "green_stars")
+        + arr_len_or_zero(lvl, "star_greens")
+        + arr_len_or_zero(lvl, "stars")
+        + arr_len_or_zero(lvl, "star_yellows")
+        + arr_len_or_zero(lvl, "star_reds")
+        + arr_len_or_zero(lvl, "wonder_buds")
+        + arr_len_or_zero(lvl, "secret_stashes")
+        + arr_len_or_zero(lvl, "checkpoints")
+        + arr_len_or_zero(lvl, "keys")
+        + arr_len_or_zero(lvl, "p_switches")
+        + arr_len_or_zero(lvl, "spike_rows")
+        + arr_len_or_zero(lvl, "spike_platforms") * 2u64
+        + bodies
+    (std.num.clamp(colliders, 512u64, 8192u64), std.num.clamp(bodies, 128u64, 1024u64))
+}
+
 pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletchWorld {
-    let sc = fw_doc_u32(lvl, "screen_count", 5u32)
+    let sc = fw_doc_u32_clamped(lvl, "screen_count", 5u32, 1u32, 64u32)
     let biome = parse_biome_id(fw_doc_str(lvl, "biome", "sunpetal_meadow"))
     let binfo = get_biome_info(biome)
     let fluid_s = fw_doc_str(lvl, "fluid", "")
     let fluid = match parse_fluid_kind(fluid_s) { .Some(f) => f, .None => binfo.default_fluid }
-    let w = init_base_world(sc, fluid)
+    let world_w_px = world_width_px(sc).to_f32()
+    let raw_gap_cnt: u64 = std.num.min(256u64, arr_len_or_zero(lvl, "floor_gaps"))
+    let (collider_cap, body_cap) = estimate_world_caps(lvl, raw_gap_cnt)
+    let w = init_base_world_with_caps(sc, fluid, collider_cap, body_cap)
     w.biome = biome
     w.default_surface = binfo.default_ground_surface
     w.grounded_surface = binfo.default_ground_surface
 
     let default_surf_id = w.surface_ids[surface_index(binfo.default_ground_surface)]
     let floor_top = wy(FLOOR_Y).to_f32()
-    let world_w_px = world_width_px(sc).to_f32()
 
     // Spawn player at stage start (`player_start_y` is already the floor contact feet Y in fixtures)
-    let sx_px = fw_doc_f32(lvl, "player_start_x", 64.0f32)
-    let sy_px = fw_doc_f32(lvl, "player_start_y", FLOOR_Y.to_f32())
+    let sx_px = std.f32.clamp(fw_doc_f32(lvl, "player_start_x", 64.0f32), -100000.0f32, 100000.0f32)
+    let sy_px = std.f32.clamp(fw_doc_f32(lvl, "player_start_y", FLOOR_Y.to_f32()), -100000.0f32, 100000.0f32)
     let sp = math.Vec3.new(wx(sx_px.to_f64()).to_f32(), wy(sy_px.to_f64()).to_f32() + 0.02f32, 0.08f32)
     w.char_state = fletch_physics3d.CharacterState3D.at(sp)
     w.prev_player_pos = sp
@@ -153,17 +213,17 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 } else {
                     FW_ZONE_WIND
                 }
-                let zx = fw_doc_f32(zv, "x", 0.0f32)
-                let zy = fw_doc_f32(zv, "y", 0.0f32)
-                let zw = fw_doc_f32(zv, "w", 0.0f32)
-                let zh = fw_doc_f32(zv, "h", 0.0f32)
+                let zx = std.f32.clamp(fw_doc_f32(zv, "x", 0.0f32), -100000.0f32, 100000.0f32)
+                let zy = std.f32.clamp(fw_doc_f32(zv, "y", 0.0f32), -100000.0f32, 100000.0f32)
+                let zw = std.f32.clamp(fw_doc_f32(zv, "w", 0.0f32), 0.0f32, 100000.0f32)
+                let zh = std.f32.clamp(fw_doc_f32(zv, "h", 0.0f32), 0.0f32, 100000.0f32)
                 if zw > 0.0f32 && zh > 0.0f32 {
                     let min_x = wx(zx.to_f64()).to_f32()
                     let max_x = wx((zx + zw).to_f64()).to_f32()
                     let min_y = wy((zy + zh).to_f64()).to_f32()
                     let max_y = wy(zy.to_f64()).to_f32()
-                    let fx = wsize(fw_doc_f32(zv, "force_x", 0.0f32).to_f64()).to_f32()
-                    let fy = -wsize(fw_doc_f32(zv, "force_y", 0.0f32).to_f64()).to_f32()
+                    let fx = wsize(std.f32.clamp(fw_doc_f32(zv, "force_x", 0.0f32), -10000.0f32, 10000.0f32).to_f64()).to_f32()
+                    let fy = -wsize(std.f32.clamp(fw_doc_f32(zv, "force_y", 0.0f32), -10000.0f32, 10000.0f32).to_f64()).to_f32()
                     w.zones.push(FwZone { kind: zkind, min_x, max_x, min_y, max_y, force_x: fx, force_y: fy })
                     let zcx = (min_x + max_x) * 0.5f32
                     let zcy = (min_y + max_y) * 0.5f32
@@ -185,11 +245,14 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
     // 1. Floor spans split by floor_gaps + fluid hazard volumes inside gaps
     let gap_xs: Vec<f32> = []
     if lvl.get("floor_gaps") is .Some(gaps) {
-        for i in 0..gaps.len() {
+        let gap_limit = std.num.min(256u64, gaps.len())
+        for i in 0..gap_limit {
             if gaps.at(i) is .Some(gv) {
                 if gv.as_f64() is .Some(gn) {
-                    let gx = gn.to_f32()
-                    if gx >= -1.0f32 { gap_xs.push(gx) }
+                    if std.f64.is_finite(gn) {
+                        let gx = gn.to_f32()
+                        if std.f32.is_finite(gx) && gx >= -48.0f32 && gx <= world_w_px + 96.0f32 { gap_xs.push(gx) }
+                    }
                 }
             }
         }
@@ -231,9 +294,9 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
         for i in 0..plats.len() {
             if plats.at(i) is .Some(pv) {
                 let px = fw_doc_f32(pv, "x", 0.0f32)
-                let tw_u = std.num.max(1u32, fw_doc_u32(pv, "tile_width", 1u32))
+                let tw_u = fw_doc_u32_clamped(pv, "tile_width", 1u32, 1u32, 64u32)
                 let tw = tw_u.to_f32()
-                let th = fw_doc_u32(pv, "tile_height", 1u32).to_f32()
+                let th = fw_doc_u32_clamped(pv, "tile_height", 1u32, 1u32, 64u32).to_f32()
                 let surf_kind = fw_doc_str(pv, "surface", "")
                 let is_terrace = surf_kind == "terrace" || (surf_kind != "pillar" && tw_u >= 2u32)
                 let mat_s = fw_doc_str(pv, "material", "")
@@ -259,14 +322,14 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
             if fps.at(i) is .Some(fpv) {
                 let px = fw_doc_f32(fpv, "x", 0.0f32)
                 let py = fw_doc_f32(fpv, "y", 180.0f32)
-                let tc = fw_doc_u32(fpv, "tile_count", 3u32).to_f32()
+                let tc = fw_doc_u32_clamped(fpv, "tile_count", 3u32, 1u32, 64u32).to_f32()
                 let mode = fw_doc_str(fpv, "mode", "STATIC")
                 let spd = fw_doc_f32(fpv, "speed", 1.2f32)
                 let toff = fw_doc_f32(fpv, "t_offset", 0.0f32)
                 let r_idx = fw_doc_i32(fpv, "rail_index", -1i32)
                 let track_id = fw_doc_str(fpv, "trackId", "")
                 let track_off = fw_doc_f32(fpv, "trackOffset", 0.0f32)
-                let f_ch = fw_doc_u32(fpv, "channel", 0u32).to_u8()
+                let f_ch = fw_clamp_channel(fpv)
                 let fp_uid = fw_uid_hash(fw_doc_str(fpv, "uid", ""))
                 let t_idx = find_track_index(w.tracks, track_id)
                 let half_w = std.f32.max(0.25f32, wsize((tc * FLOAT_PLATFORM_PIECE_W.to_f32()).to_f64()).to_f32() * 0.5f32)
@@ -353,7 +416,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
             if brs.at(i) is .Some(bv) {
                 let bx = fw_doc_f32(bv, "x", 0.0f32)
                 let by = fw_doc_f32(bv, "y", 172.0f32)
-                let bc = std.num.max(1u32, fw_doc_u32(bv, "brick_count", 5u32))
+                let bc = fw_doc_u32_clamped(bv, "brick_count", 5u32, 1u32, 64u32)
                 let base_y = wy(by.to_f64()).to_f32() - 0.10f32
                 let plank_w = wsize(BRIDGE_TILE_W).to_f32()
                 let he = math.Vec3.new(plank_w * 0.5f32, 0.10f32, 1.1f32)
@@ -380,7 +443,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
             if lads.at(i) is .Some(lv) {
                 let lx_px = fw_doc_f32(lv, "x", 0.0f32)
                 let ly_px = fw_doc_f32(lv, "y", 200.0f32)
-                let tc = fw_doc_u32(lv, "tile_count", 3u32)
+                let tc = fw_doc_u32_clamped(lv, "tile_count", 3u32, 1u32, 64u32)
                 let span = fw_climb_span_px(ly_px, 8.0f32, 22.0f32, tc)
                 if span.1 > span.0 + 1.0f32 {
                     let lx = wx((lx_px + 8.0f32).to_f64()).to_f32()
@@ -413,7 +476,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
             if vs.at(i) is .Some(vv) {
                 let vx_px = fw_doc_f32(vv, "x", 0.0f32)
                 let vy_px = fw_doc_f32(vv, "y", 172.0f32)
-                let tc = fw_doc_u32(vv, "tile_count", 3u32)
+                let tc = fw_doc_u32_clamped(vv, "tile_count", 3u32, 1u32, 64u32)
                 let span = fw_climb_span_px(vy_px, 19.0f32, 32.0f32, tc)
                 if span.1 > span.0 + 1.0f32 {
                     let lx = wx((vx_px + 8.0f32).to_f64()).to_f32()
@@ -441,7 +504,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
             if rps.at(i) is .Some(rv) {
                 let rx_px = fw_doc_f32(rv, "x", 0.0f32)
                 let ry_px = fw_doc_f32(rv, "y", 172.0f32)
-                let tc = fw_doc_u32(rv, "tile_count", 3u32)
+                let tc = fw_doc_u32_clamped(rv, "tile_count", 3u32, 1u32, 64u32)
                 let span = fw_climb_span_px(ry_px, 23.0f32, 36.0f32, tc)
                 if span.1 > span.0 + 1.0f32 {
                     let lx = wx((rx_px + 8.0f32).to_f64()).to_f32()
@@ -474,7 +537,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
     if lvl.get("coins") is .Some(arr) {
         for i in 0..arr.len() {
             if arr.at(i) is .Some(c) {
-                let ch = fw_doc_u32(c, "channel", 0u32).to_u8()
+                let ch = fw_clamp_channel(c)
                 let uid_h = fw_uid_hash(fw_doc_str(c, "uid", ""))
                 let puid_h = fw_uid_hash(fw_doc_str(c, "parentUid", ""))
                 let t_idx = find_track_index(w.tracks, fw_doc_str(c, "trackId", ""))
@@ -629,7 +692,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
         for i in 0..arr.len() {
             if arr.at(i) is .Some(ps) {
                 let dur = std.f32.clamp(fw_doc_f32(ps, "duration", 8.0f32), 2.0f32, 30.0f32)
-                let ch = fw_doc_u32(ps, "channel", 0u32).to_u8()
+                let ch = fw_clamp_channel(ps)
                 let uid_h = fw_uid_hash(fw_doc_str(ps, "uid", ""))
                 spawn_sensor_box_full(mut w, wx(fw_doc_f32(ps, "x", 0.0f32).to_f64()).to_f32(), wy(fw_doc_f32(ps, "y", 220.0f32).to_f64()).to_f32(), 0.08f32, 0.42f32, 0.30f32, 0.5f32, FW_SENSOR_P_SWITCH, dur, ch, uid_h, 0u64)
             }
@@ -864,7 +927,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
             if arr.at(i) is .Some(sr) {
                 let sx = wx(fw_doc_f32(sr, "x", 0.0f32).to_f64()).to_f32()
                 let sy_px = fw_doc_f32(sr, "y", 236.0f32)
-                let tc = fw_doc_u32(sr, "tile_count", 2u32).to_f32()
+                let tc = fw_doc_u32_clamped(sr, "tile_count", 2u32, 1u32, 64u32).to_f32()
                 let hw = std.f32.max(0.1667f32, tc * (16.0f32 / 96.0f32))
                 let sy_c = wy((sy_px + 8.0f32).to_f64()).to_f32()
                 let uid_h = fw_uid_hash(fw_doc_str(sr, "uid", ""))
@@ -908,7 +971,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
             if arr.at(i) is .Some(sp_n) {
                 let sx_px = fw_doc_f32(sp_n, "x", 0.0f32)
                 let sy_px = fw_doc_f32(sp_n, "y", 120.0f32)
-                let tc = fw_doc_u32(sp_n, "tile_count", 3u32).to_f32()
+                let tc = fw_doc_u32_clamped(sp_n, "tile_count", 3u32, 1u32, 64u32).to_f32()
                 let hw = std.f32.max(0.25f32, wsize((tc * SPIKE_TILE_W.to_f32()).to_f64()).to_f32() * 0.5f32)
                 let cx = wx(sx_px.to_f64()).to_f32() + hw
                 let top_y = wy(sy_px.to_f64()).to_f32()
@@ -1042,7 +1105,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let sh = std.f32.max(16.0f32, fw_doc_f32(sn, "h", 64.0f32))
                 let uid_h = fw_uid_hash(fw_doc_str(sn, "uid", ""))
                 let once = fw_doc_bool(sn, "once", true)
-                let ch = fw_doc_u32(sn, "channel", 0u32).to_u8()
+                let ch = fw_clamp_channel(sn)
                 let lp_s = fw_doc_str(sn, "lightingPreset", "")
                 let has_lighting = lp_s.len() > 0u64
                 let lighting = if has_lighting { parse_lighting_preset(lp_s) } else { LightingPreset.Sunny }

@@ -151,13 +151,13 @@ pub fn build_biome_kit_gpu_ex(stage: view StageVisualData, include_shared: bool)
             bk_rail_end_cap(mut op, x_r, y_t, rail_z)
             bk_rail_end_cap(mut op, x_l, y_b, rail_z)
             bk_rail_end_cap(mut op, x_r, y_b, rail_z)
-            for ti in 1..(rw_t - 1u32) {
+            for ti in 1..(std.num.clamp(rw_t, 2u32, 64u32) - 1u32) {
                 let tx = mango_core.wx((rl.x_px + ti.to_f32() * 16.0f32 + 8.0f32).to_f64()).to_f32()
                 bk_rail_yoke(mut op, tx, y_t, rail_z, twin_off_z)
                 bk_rail_yoke(mut op, tx, y_b, rail_z, twin_off_z)
             }
             if rh_t > 2u32 {
-                for tj in 1..(rh_t - 1u32) {
+                for tj in 1..(std.num.clamp(rh_t, 2u32, 64u32) - 1u32) {
                     let ty = mango_core.wy((rl.y_px + tj.to_f32() * 16.0f32 + 8.0f32).to_f64()).to_f32()
                     bk_rail_yoke(mut op, x_l, ty, rail_z, twin_off_z)
                     bk_rail_yoke(mut op, x_r, ty, rail_z, twin_off_z)
@@ -170,7 +170,7 @@ pub fn build_biome_kit_gpu_ex(stage: view StageVisualData, include_shared: bool)
             bk_rail_bar(mut op, math.Vec2.new(x_m, y_b), math.Vec2.new(x_m, y_t), rail_z, twin_off_z)
             bk_rail_end_cap(mut op, x_m, y_t, rail_z)
             bk_rail_end_cap(mut op, x_m, y_b, rail_z)
-            for tj in 0..rh_t {
+            for tj in 0..std.num.clamp(rh_t, 1u32, 64u32) {
                 let ty = mango_core.wy((rl.y_px + tj.to_f32() * 16.0f32 + 8.0f32).to_f64()).to_f32()
                 bk_rail_yoke(mut op, x_m, ty, rail_z, twin_off_z)
             }

@@ -89,10 +89,13 @@ pub fn WorldInteractionField.reset(mut f: WorldInteractionField) {
 }
 
 priv fn scroll_to_center(mut f: WorldInteractionField, center_x: f64, center_z: f64) {
+    if !std.f64.is_finite(center_x) || !std.f64.is_finite(center_z) { return }
     let target_min_x = center_x - INTERACTION_SPAN_X * 0.5
     let target_min_z = center_z - INTERACTION_SPAN_Z * 0.5
-    let shift_x = std.f64.trunc((target_min_x - f.min_x) / TEXEL_W).to_i64()
-    let shift_z = std.f64.trunc((target_min_z - f.min_z) / TEXEL_H).to_i64()
+    let raw_sx = std.f64.trunc((target_min_x - f.min_x) / TEXEL_W)
+    let raw_sz = std.f64.trunc((target_min_z - f.min_z) / TEXEL_H)
+    let shift_x = if std.f64.is_finite(raw_sx) { std.f64.clamp(raw_sx, -1000000.0, 1000000.0).to_i64() } else { 0i64 }
+    let shift_z = if std.f64.is_finite(raw_sz) { std.f64.clamp(raw_sz, -1000000.0, 1000000.0).to_i64() } else { 0i64 }
     if shift_x == 0i64 && shift_z == 0i64 { return }
 
     f.min_x = f.min_x + shift_x.to_f64() * TEXEL_W

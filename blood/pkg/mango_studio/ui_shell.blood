@@ -1821,9 +1821,9 @@ priv fn draw_blueprint_canvas(
                         if h == 1u8 || h == 3u8 || h == 7u8 {
                             let nw = std.f32.max(24.0f32, cur_wx - e.x_px)
                             if e.kind == .SensorZone {
-                                st.doc.entities[si].rail_w_px = std.f32.max(32.0f32, mango_studio_core.snap_coord_step(nw, step_px))
+                                st.doc.entities[si].rail_w_px = std.f32.clamp(mango_studio_core.snap_coord_step(nw, step_px), 32.0f32, 1024.0f32)
                             } else {
-                                let tw_n = std.num.max(1u32, std.f32.round(nw / tile_w_px).to_u32())
+                                let tw_n = std.num.clamp(std.f32.round(nw / tile_w_px).to_u32(), 1u32, 64u32)
                                 st.doc.entities[si].tile_w = tw_n
                                 if e.kind == .Rail { st.doc.entities[si].rail_w_px = tw_n.to_f32() * 16.0f32 }
                             }
@@ -1833,9 +1833,9 @@ priv fn draw_blueprint_canvas(
                             let nw = std.f32.max(tile_w_px, right_edge - nx)
                             st.doc.entities[si].x_px = nx
                             if e.kind == .SensorZone {
-                                st.doc.entities[si].rail_w_px = std.f32.max(32.0f32, nw)
+                                st.doc.entities[si].rail_w_px = std.f32.clamp(nw, 32.0f32, 1024.0f32)
                             } else {
-                                let tw_n = std.num.max(1u32, std.f32.round(nw / tile_w_px).to_u32())
+                                let tw_n = std.num.clamp(std.f32.round(nw / tile_w_px).to_u32(), 1u32, 64u32)
                                 st.doc.entities[si].tile_w = tw_n
                                 if e.kind == .Rail { st.doc.entities[si].rail_w_px = tw_n.to_f32() * 16.0f32 }
                             }
@@ -1843,9 +1843,9 @@ priv fn draw_blueprint_canvas(
                         if h == 2u8 || h == 3u8 || h == 8u8 {
                             let nh = std.f32.max(24.0f32, cur_wy - e.y_px)
                             if e.kind == .SensorZone {
-                                st.doc.entities[si].rail_h_px = std.f32.max(32.0f32, mango_studio_core.snap_coord_step(nh, step_px))
+                                st.doc.entities[si].rail_h_px = std.f32.clamp(mango_studio_core.snap_coord_step(nh, step_px), 32.0f32, 1024.0f32)
                             } else {
-                                let th_n = std.num.max(1u32, std.f32.round(nh / tile_h_px).to_u32())
+                                let th_n = std.num.clamp(std.f32.round(nh / tile_h_px).to_u32(), 1u32, 64u32)
                                 st.doc.entities[si].tile_h = th_n
                                 if e.kind == .Rail { st.doc.entities[si].rail_h_px = th_n.to_f32() * 16.0f32 }
                             }
@@ -1855,9 +1855,9 @@ priv fn draw_blueprint_canvas(
                             let nh = std.f32.max(tile_h_px, bot_edge - ny)
                             st.doc.entities[si].y_px = ny
                             if e.kind == .SensorZone {
-                                st.doc.entities[si].rail_h_px = std.f32.max(32.0f32, nh)
+                                st.doc.entities[si].rail_h_px = std.f32.clamp(nh, 32.0f32, 1024.0f32)
                             } else {
-                                let th_n = std.num.max(1u32, std.f32.round(nh / tile_h_px).to_u32())
+                                let th_n = std.num.clamp(std.f32.round(nh / tile_h_px).to_u32(), 1u32, 64u32)
                                 st.doc.entities[si].tile_h = th_n
                                 if e.kind == .Rail { st.doc.entities[si].rail_h_px = th_n.to_f32() * 16.0f32 }
                             }

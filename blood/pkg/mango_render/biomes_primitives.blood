@@ -1184,7 +1184,7 @@ priv fn bk_spike_girder(
             fletch_core.Rgba.rgb(59u8, 67u8, 79u8),
         ),
     }
-    let tc = std.num.max(1u32, tile_count)
+    let tc = std.num.clamp(tile_count, 1u32, 64u32)
     let piece_w = (half_w * 2.0f32) / tc.to_f32()
     if !with_chains {
         // Sleek low-profile flush biome hazard bed seated cleanly into the terrain surface
