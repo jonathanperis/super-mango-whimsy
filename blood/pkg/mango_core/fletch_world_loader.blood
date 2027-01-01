@@ -1014,6 +1014,8 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                     track_offset: toff,
                     active: true,
                     uid_hash: fw_uid_hash(fw_doc_str(sw, "uid", "")),
+                    init_pos: math.Vec3.new(p_x, p_y, 0.08f32),
+                    init_dir: dir,
                 })
             }
         }
@@ -1068,6 +1070,9 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                         active: true,
                         waiting,
                         uid_hash: fw_uid_hash(fw_doc_str(sb, "uid", "")),
+                        init_pos: math.Vec3.new(p_x, p_y, 0.08f32),
+                        init_rail_t: toff,
+                        init_waiting: waiting,
                     })
                 }
             }

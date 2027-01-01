@@ -76,6 +76,41 @@ priv fn count_alive_enemies(w: view MangoFletchWorld) -> u32 {
     n
 }
 
+priv fn is_over_active_bridge_x(bridges: view Vec<FwBridge>, x: f32) -> bool {
+    for bi in 0..bridges.len() {
+        let br: view FwBridge = bridges[bi]
+        let x0 = wx(br.x_px.to_f64()).to_f32()
+        let x1 = wx((br.x_px + br.brick_count.to_f32() * BRIDGE_TILE_W.to_f32()).to_f64()).to_f32()
+        if x >= x0 - 0.30f32 && x <= x1 + 0.30f32 {
+            for pl in br.planks {
+                if pl.active { return true }
+            }
+        }
+    }
+    false
+}
+
+priv fn key_idx_in_checkpoint(list: view Vec<u64>, si: u64) -> bool {
+    for i in 0..list.len() {
+        if list[i] == si { return true }
+    }
+    false
+}
+
+priv fn reset_bridge_planks(mut w: MangoFletchWorld) {
+    for br in mut w.bridges {
+        for pl in mut br.planks {
+            pl.active = true
+            pl.triggered = false
+            pl.timer = 0.0f32
+            pl.fall_y = 0.0f32
+            pl.fall_vel_y = 0.0f32
+            pl.break_delay = 0.0f32
+            let _ = w.cw.set_transform(pl.collider, pl.base_pos, math.Quat.IDENTITY)
+        }
+    }
+}
+
 priv fn resolve_player_lane_z(w: view MangoFletchWorld, p_feet: math.Vec3) -> f32 {
     if w.on_climbable {
         return 0.08f32
@@ -85,7 +120,11 @@ priv fn resolve_player_lane_z(w: view MangoFletchWorld, p_feet: math.Vec3) -> f3
         let x0 = wx(br.x_px.to_f64()).to_f32()
         let x1 = wx((br.x_px + br.brick_count.to_f32() * BRIDGE_TILE_W.to_f32()).to_f64()).to_f32()
         if p_feet.x >= x0 - 0.30f32 && p_feet.x <= x1 + 0.30f32 && p_feet.y >= br.base_y - 0.16f32 {
-            return -0.64f32
+            for pl in br.planks {
+                if pl.active && std.f32.abs(p_feet.x - pl.base_pos.x) <= pl.half_ext.x + 0.30f32 {
+                    return -0.64f32
+                }
+            }
         }
     }
     for pi in 0..w.pillar_boxes.len() {
@@ -99,7 +138,7 @@ priv fn resolve_player_lane_z(w: view MangoFletchWorld, p_feet: math.Vec3) -> f3
             }
         }
     }
-    if p_feet.y < 1.98f32 { 0.08f32 } else { 0.08f32 }
+    0.08f32
 }
 
 priv fn find_climb_span_center_x(w: view MangoFletchWorld, pos: math.Vec3) -> Option<f32> {
@@ -147,15 +186,16 @@ priv fn apply_player_damage_from(mut w: MangoFletchWorld, src_x: f32, force_resp
             w.move_vx = 0.0f32
             w.on_climbable = false
             w.active_lane_z = 0.08f32
+            reset_bridge_planks(mut w)
             w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(w.respawn_pos.x, w.respawn_pos.y, 0.08f32))
             w.prev_player_pos = w.char_state.pos
             w.render_alpha = 1.0f32
             let _ = w.cw.set_transform(w.player_collider, math.Vec3.new(w.respawn_pos.x, w.respawn_pos.y + 0.34f32, 0.08f32), math.Quat.IDENTITY)
-            // Restore checkpoint-collected keys cleanly
+            // Restore checkpoint-collected keys cleanly (unbounded sensor indices)
             let rest_keys = 0u32
             for si in 0..w.sensors.len() {
-                if w.sensors[si].kind == FW_SENSOR_KEY && si < 64u64 {
-                    if (w.checkpoint_keys_mask & (1u64 << si)) != 0u64 {
+                if w.sensors[si].kind == FW_SENSOR_KEY {
+                    if key_idx_in_checkpoint(w.checkpoint_keys_collected, si) {
                         w.sensors[si].active = false
                         rest_keys = rest_keys + 1u32
                     }
@@ -197,7 +237,8 @@ priv fn apply_player_damage_from(mut w: MangoFletchWorld, src_x: f32, force_resp
 }
 
 /// Respawns the player cleanly at the active checkpoint/start, restoring full hearts,
-/// collapsed crumble platforms/bridges, Wonder state, and keys matching `checkpoint_keys_mask`.
+/// collapsed crumble platforms/bridges, open-drop tracks, saws, spike blocks, gates,
+/// P-switch/signal overrides, sensor zones, Wonder state, and keys in `checkpoint_keys_collected`.
 pub fn MangoFletchWorld.respawn_at_checkpoint(mut w: MangoFletchWorld) {
     w.hearts = w.max_hearts
     w.game_over = false
@@ -233,42 +274,69 @@ pub fn MangoFletchWorld.respawn_at_checkpoint(mut w: MangoFletchWorld) {
     w.carried_plat_vy = 0.0f32
     w.active_lane_z = 0.08f32
     w.move_vx = 0.0f32
+    w.p_switch_timer = 0.0f32
+    w.prev_p_switch_timer = 0.0f32
+    w.p_switch_channel_mask = 0u8
+    w.active_channel_mask = 0u8
+    w.signal_overrides.clear()
+    for tr in mut w.tracks {
+        tr.elapsed = 0.0f32
+        tr.active = true
+    }
     for mp in mut w.moving_plats {
-        if mp.is_crumble || mp.is_bridge || mp.kind == FW_PLAT_CRUMBLE {
+        if mp.is_crumble || mp.is_bridge || mp.kind == FW_PLAT_CRUMBLE || mp.kind == FW_PLAT_TRACK {
             mp.active = true
             mp.triggered = false
             mp.timer = 0.0f32
             mp.respawn_delay = 0.0f32
             mp.fall_y = 0.0f32
             mp.fall_vel_y = 0.0f32
+            mp.rail_t = mp.phase
             mp.cur_pos = mp.base_pos
             mp.prev_pos = mp.base_pos
             let _ = w.cw.set_transform(mp.collider, mp.base_pos, math.Quat.IDENTITY)
         }
     }
-    for br in mut w.bridges {
-        for pl in mut br.planks {
-            pl.active = true
-            pl.triggered = false
-            pl.timer = 0.0f32
-            pl.fall_y = 0.0f32
-            pl.fall_vel_y = 0.0f32
-            pl.break_delay = 0.0f32
-            let _ = w.cw.set_transform(pl.collider, pl.base_pos, math.Quat.IDENTITY)
-        }
+    for sw in mut w.saws {
+        sw.pos = sw.init_pos
+        sw.dir = sw.init_dir
+        sw.active = true
     }
+    for sb in mut w.spike_blocks {
+        sb.pos = sb.init_pos
+        sb.rail_t = sb.init_rail_t
+        sb.rail_dir = 1.0f32
+        sb.detached = false
+        sb.vel_x = 0.0f32
+        sb.vel_y = 0.0f32
+        sb.active = true
+        sb.waiting = sb.init_waiting
+    }
+    for sz in mut w.sensor_zones {
+        sz.fired = false
+        sz.inside = false
+    }
+    reset_bridge_planks(mut w)
     let rest_keys = 0u32
     for si in 0..w.sensors.len() {
         if w.sensors[si].kind == FW_SENSOR_KEY {
-            if si < 64u64 && (w.checkpoint_keys_mask & (1u64 << si)) != 0u64 {
+            if key_idx_in_checkpoint(w.checkpoint_keys_collected, si) {
                 w.sensors[si].active = false
                 rest_keys = rest_keys + 1u32
             } else {
                 w.sensors[si].active = true
             }
+        } else if w.sensors[si].kind == FW_SENSOR_P_SWITCH {
+            w.sensors[si].active = true
         }
     }
     w.keys_collected = rest_keys
+    for g in mut w.gates {
+        if !g.is_key_gate || w.keys_collected < w.total_keys {
+            g.open = false
+            let _ = w.cw.set_transform(g.collider, g.pos, math.Quat.IDENTITY)
+        }
+    }
     w.char_state = fletch_physics3d.CharacterState3D.at(math.Vec3.new(w.respawn_pos.x, w.respawn_pos.y, 0.08f32))
     w.prev_player_pos = w.char_state.pos
     w.render_alpha = 1.0f32
@@ -2003,10 +2071,23 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let pending_sensor_respawn = false
     let pending_sensor_is_lava = false
     let pending_sensor_src_x = w.char_state.pos.x
+    let touched_goal_pos: Option<math.Vec3> = .None
     let pending_signals: Vec<(u64, u8, bool)> = []
     let s_vis: Vec<bool> = Vec.with_capacity(w.sensors.len())
     for si in 0..w.sensors.len() {
-        s_vis.push(fw_entity_signal_visible(w, w.sensors[si].uid_hash, w.sensors[si].channel))
+        let sn: view FwSensor = w.sensors[si]
+        if sn.kind == FW_SENSOR_P_SWITCH {
+            // A P-switch's channel is the channel it activates, not a visibility gate;
+            // only an explicit UID signal override hides a P-switch from being pressed.
+            let ps_vis = if sn.uid_hash != 0u64 {
+                fw_entity_signal_visible_raw(w.signal_overrides, 0u8, 0.0f32, 0u8, sn.uid_hash, 0u8)
+            } else {
+                true
+            }
+            s_vis.push(ps_vis)
+        } else {
+            s_vis.push(fw_entity_signal_visible(w, sn.uid_hash, sn.channel))
+        }
     }
     let s_idx: u64 = 0u64
     for s in mut w.sensors {
@@ -2014,7 +2095,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         s_idx = s_idx + 1u64
         let is_bounce_rebounce = !s.active && s.kind == FW_SENSOR_WONDER_BUD && s.value > 0.5f32 && s.value < 1.5f32 && s.cooldown <= 0.0f32 && w.char_state.vel.y <= 0.5f32
         if !s.active && !is_bounce_rebounce { continue }
-        if s.kind != FW_SENSOR_P_SWITCH && !s_vis[cur_si] { continue }
+        if !s_vis[cur_si] { continue }
         if !aabb_overlap_3d(p_center, p_he, s.pos, s.half_ext) { continue }
         if is_bounce_rebounce {
             s.cooldown = 0.25f32
@@ -2175,29 +2256,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
                 let _ = w.emitter.emit_burst(8u32)
             }
         } else if s.kind == FW_SENSOR_GOAL {
-            if !pending_sensor_dmg && !w.game_over {
-                let cc = evaluate_clear_condition(
-                    w.clear_condition,
-                    w.par_time_sec.to_f64(),
-                    ClearConditionRunState {
-                        keys_collected: w.keys_collected,
-                        total_keys: w.total_keys,
-                        wonder_coins_collected: w.wonder_coins_collected,
-                        total_wonder_coins: w.total_wonder_coins,
-                        damage_taken: w.hurt_count,
-                        elapsed_sec: w.time_sec.to_f64(),
-                        enemies_remaining: enemies_rem,
-                    },
-                )
-                if cc.allowed {
-                    w.goal_reached = true
-                    w.emitter.config.origin = s.pos
-                    let _ = w.emitter.emit_burst(16u32)
-                } else {
-                    w.last_goal_blocked_reason = cc.reason
-                    goal_locked_bumped = true
-                }
-            }
+            touched_goal_pos = .Some(s.pos)
         } else if s.kind == FW_SENSOR_LAVA {
             pending_sensor_dmg = true
             pending_sensor_respawn = false
@@ -2208,14 +2267,40 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
             pending_sensor_src_x = s.pos.x
         }
     }
-    if cp_activated {
-        let mask_k: u64 = 0u64
-        for ki in 0..w.sensors.len() {
-            if w.sensors[ki].kind == FW_SENSOR_KEY && !w.sensors[ki].active && ki < 64u64 {
-                mask_k = mask_k | (1u64 << ki)
+    // Defer goal evaluation until after all overlapping hazards in the same tick set pending_sensor_dmg
+    if touched_goal_pos is .Some(gpos) {
+        if !pending_sensor_dmg && !w.game_over {
+            let cc = evaluate_clear_condition(
+                w.clear_condition,
+                w.par_time_sec.to_f64(),
+                ClearConditionRunState {
+                    keys_collected: w.keys_collected,
+                    total_keys: w.total_keys,
+                    wonder_coins_collected: w.wonder_coins_collected,
+                    total_wonder_coins: w.total_wonder_coins,
+                    damage_taken: w.hurt_count,
+                    elapsed_sec: w.time_sec.to_f64(),
+                    enemies_remaining: enemies_rem,
+                },
+            )
+            if cc.allowed {
+                w.goal_reached = true
+                w.emitter.config.origin = gpos
+                let _ = w.emitter.emit_burst(16u32)
+            } else {
+                w.last_goal_blocked_reason = cc.reason
+                goal_locked_bumped = true
             }
         }
-        w.checkpoint_keys_mask = mask_k
+    }
+    if cp_activated {
+        let saved_k: Vec<u64> = []
+        for ki in 0..w.sensors.len() {
+            if w.sensors[ki].kind == FW_SENSOR_KEY && !w.sensors[ki].active {
+                saved_k.push(ki)
+            }
+        }
+        w.checkpoint_keys_collected = saved_k
     }
     // 5a. Sensor zones (once, wires, permanent channel, lightingPreset, cameraZoom)
     for sz in mut w.sensor_zones {
@@ -2312,7 +2397,10 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         if en.kind == FW_ENEMY_FISH && en.on_ground { continue }
         if w.pw.position(en.body) is .Some(ep) {
             let e_he = if en.boss { math.Vec3.new(0.42f32, 0.50f32, 0.24f32) } else { math.Vec3.new(0.28f32, 0.34f32, 0.24f32) }
-            if std.f32.abs(p_center.z - ep.z) <= 0.48f32 && aabb_overlap_3d(p_center, p_he, ep, e_he) {
+            let z_tol = if is_over_active_bridge_x(w.bridges, ep.x) { 0.80f32 } else { 0.48f32 }
+            let eff_p_z = if z_tol > 0.48f32 { ep.z } else { p_center.z }
+            let p_cmp = math.Vec3.new(p_center.x, p_center.y, eff_p_z)
+            if std.f32.abs(p_center.z - ep.z) <= z_tol && aabb_overlap_3d(p_cmp, p_he, ep, e_he) {
                 let descending = w.ground_pound_state == 2u8 || ((pre_vel_y < -0.15f32 || w.char_state.vel.y < -0.15f32) && w.char_state.pos.y >= ep.y - 0.05f32)
                 if en.kind == FW_ENEMY_FISH {
                     let is_fast_fish = en.is_fast || std.f32.abs(en.vx) >= 2.3f32
