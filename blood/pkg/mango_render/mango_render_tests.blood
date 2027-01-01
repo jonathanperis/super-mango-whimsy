@@ -4233,3 +4233,70 @@ test "wave47_canopy_unified_turf_and_mango_expressive_morphs" {
     assert m_gp[3] == 1.0f32 && m_gp[5] == 1.0f32
 }
 
+test "wave48_bush_dome_normals_shadow_filter_canopy_tint_and_mango_smile" {
+    // 1. sculpt_lush_bush_mesh lifts downward lobe normals into an outward canopy dome while leaving berries intact.
+    let v_bot = fletch_3d.Vertex3D.new(math.Vec3.new(0.0f32, 0.05f32, 0.14f32), math.Vec3.new(0.0f32, -0.65f32, 0.76f32), math.Vec2.ZERO, fletch_core.Rgba.rgb(42u8, 128u8, 56u8))
+    let v_back = fletch_3d.Vertex3D.new(math.Vec3.new(-0.35f32, 0.18f32, -0.25f32), math.Vec3.new(-0.75f32, -0.20f32, -0.63f32), math.Vec2.ZERO, fletch_core.Rgba.rgb(42u8, 128u8, 56u8))
+    let v_top = fletch_3d.Vertex3D.new(math.Vec3.new(0.35f32, 0.50f32, 0.05f32), math.Vec3.new(0.0f32, 0.90f32, 0.43f32), math.Vec2.ZERO, fletch_core.Rgba.rgb(98u8, 198u8, 72u8))
+    let v_berry = fletch_3d.Vertex3D.new(math.Vec3.new(0.15f32, 0.28f32, 0.20f32), math.Vec3.new(0.0f32, -0.40f32, 0.91f32), math.Vec2.ZERO, fletch_core.Rgba.rgb(255u8, 92u8, 116u8))
+    let bush = fletch_3d.Mesh3D { vertices: [v_bot, v_back, v_top, v_berry], indices: [] }
+    sculpt_lush_bush_mesh(mut bush)
+    assert bush.vertices[0].normal.y > 0.0f32
+    assert bush.vertices[1].normal.y > 0.0f32
+    assert bush.vertices[2].normal.y > 0.5f32
+    assert bush.vertices[2].color.g > bush.vertices[0].color.g
+    assert bush.vertices[3].color.r == 255u8 && bush.vertices[3].color.g == 92u8 && bush.vertices[3].color.b == 116u8
+    assert std.f32.abs(bush.vertices[3].normal.y + 0.40f32) < 0.001f32
+
+    // 2. Micro ground-cover skips directional shadows; macro foliage and fences keep casting.
+    assert !prop_casts_directional_shadow("grass_tuft")
+    assert !prop_casts_directional_shadow("flower_cluster")
+    assert !prop_casts_directional_shadow("mushroom_red")
+    assert !prop_casts_directional_shadow("mushroom_tan")
+    assert !prop_casts_directional_shadow("fg_fern_frond")
+    assert !prop_casts_directional_shadow("pebble")
+    assert !prop_casts_directional_shadow("daisy")
+    assert prop_casts_directional_shadow("meadow_bush")
+    assert prop_casts_directional_shadow("tree_round_canopy")
+    assert prop_casts_directional_shadow("pine_tree")
+    assert prop_casts_directional_shadow("wooden_fence")
+
+    // 3. CanopyGlade shadow_tint is lifted for softer dappled shade; ObsidianKeep stays unchanged.
+    let w2 = palette_for_biome_and_lighting(.CanopyGlade, .Sunny)
+    assert w2.shadow_tint.y > 0.18f32
+    let w5 = palette_for_biome_and_lighting(.ObsidianKeep, .Sunny)
+    assert w5.env_fill >= 0.66f32 && w5.shadow_tint.z > w5.shadow_tint.x
+
+    // 4. refine_mango_smile_morph_target widens MouthSmile (index 2) 1.20x, lifts center off belly rim,
+    //    tucks outer tips clear of eyes, preserves inactive verts, and safely no-ops on short target lists.
+    let mv_c = fletch_3d.Vertex3D.new(math.Vec3.new(0.52f32, -0.01f32, 0.0f32), math.Vec3.X, math.Vec2.ZERO, fletch_core.WHITE)
+    let mv_l = fletch_3d.Vertex3D.new(math.Vec3.new(0.52f32, -0.01f32, 0.0f32), math.Vec3.X, math.Vec2.ZERO, fletch_core.WHITE)
+    let mv_r = fletch_3d.Vertex3D.new(math.Vec3.new(0.52f32, -0.01f32, 0.0f32), math.Vec3.X, math.Vec2.ZERO, fletch_core.WHITE)
+    let mv_idle = fletch_3d.Vertex3D.new(math.Vec3.new(0.60f32, 0.20f32, 0.15f32), math.Vec3.X, math.Vec2.ZERO, fletch_core.WHITE)
+    let m_base = fletch_3d.Mesh3D { vertices: [mv_c, mv_l, mv_r, mv_idle], indices: [] }
+    let empty_mt = fletch_3d.MorphTarget { pos_deltas: [], normal_deltas: [] }
+    let smile_mt = fletch_3d.MorphTarget {
+        pos_deltas: [
+            math.Vec3.new(0.13f32, -0.03f32, 0.0f32),
+            math.Vec3.new(0.11f32, 0.01f32, -0.10f32),
+            math.Vec3.new(0.11f32, 0.01f32, 0.10f32),
+            math.Vec3.ZERO,
+        ],
+        normal_deltas: [math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO],
+    }
+    let targets: Vec<fletch_3d.MorphTarget> = [empty_mt.clone(), empty_mt.clone(), smile_mt]
+    refine_mango_smile_morph_target(m_base, mut targets)
+    let new_c = m_base.vertices[0].pos.add(targets[2].pos_deltas[0])
+    let new_l = m_base.vertices[1].pos.add(targets[2].pos_deltas[1])
+    let new_r = m_base.vertices[2].pos.add(targets[2].pos_deltas[2])
+    assert std.f32.abs(new_c.y - (-0.029f32)) < 0.001f32 && new_c.y > -0.04f32
+    assert std.f32.abs(new_l.z - (-0.12f32)) < 0.001f32
+    assert std.f32.abs(new_r.z - 0.12f32) < 0.001f32
+    assert std.f32.abs(new_l.y - (-0.015f32)) < 0.001f32 && new_l.y < 0.0f32
+    assert targets[2].pos_deltas[3].length_sq() == 0.0f32
+
+    let short_targets: Vec<fletch_3d.MorphTarget> = [empty_mt]
+    refine_mango_smile_morph_target(m_base, mut short_targets)
+    assert short_targets.len() == 1u64
+}
+

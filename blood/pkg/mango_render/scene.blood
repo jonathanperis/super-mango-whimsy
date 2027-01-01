@@ -1833,7 +1833,7 @@ priv fn render_frame_core(
         }
         if !skip_secondary_sh {
             draw_prop_groups_shadow_culled(r.terrain.foreground_groups, bank, r.handles, mut r.scratch.insts_a, mut r.scratch.part_insts, cam_x, 8.5f32)
-            draw_prop_groups_culled(r.terrain.foliage_groups, bank, r.handles, mut r.scratch.insts_a, mut r.scratch.part_insts, cam_x, 8.5f32)
+            draw_prop_groups_shadow_culled(r.terrain.foliage_groups, bank, r.handles, mut r.scratch.insts_a, mut r.scratch.part_insts, cam_x, 8.5f32)
             if r.handles.m_wonder_bud is .Some(bid) {
                 r.scratch.insts_a.clear()
                 for bi_s in 0..r.stage.wonder_buds.len() {

@@ -266,7 +266,7 @@ pub fn palette_for_biome_and_lighting(biome: mango_core.BiomeId, lighting: mango
             p.water_deep = rgba_to_linear_vec4(fletch_core.Rgba.rgb(12u8, 82u8, 84u8))
             p.water_shallow = rgba_to_linear_vec4(fletch_core.Rgba.rgb(28u8, 178u8, 164u8))
             p.foam_color = rgba_to_linear_vec4(fletch_core.Rgba.rgb(230u8, 255u8, 248u8))
-            p.shadow_tint = rgba_to_linear_vec4(fletch_core.Rgba.rgb(42u8, 78u8, 52u8))
+            p.shadow_tint = rgba_to_linear_vec4(fletch_core.Rgba.rgb(74u8, 126u8, 84u8))
             p.bottom_bounce_color = rgba_to_linear_vec4(fletch_core.Rgba.rgb(91u8, 184u8, 66u8))
             p.bottom_bounce_strength = 0.22f32
             p.env_fill = 0.46f32
