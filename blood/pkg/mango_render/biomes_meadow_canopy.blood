@@ -58,6 +58,63 @@ priv fn bk_leafy_liana_drape(mut op: fletch_3d.Mesh3D, x0: f32, y0: f32, x1: f32
     }
 }
 
+priv fn bk_canopy_dome(
+    mut m: fletch_3d.Mesh3D,
+    center: math.Vec3,
+    rx: f32, ry: f32, rz: f32,
+    seed: i32,
+    col_deep: fletch_core.Rgba,
+    col_mid: fletch_core.Rgba,
+    col_sun: fletch_core.Rgba,
+) {
+    let pi = 3.14159265f32
+    let two_pi = 6.2831853f32
+    let nr: u32 = 8u32
+    let ns: u32 = 16u32
+    let inv_rx = 1.0f32 / std.f32.max(0.001f32, rx)
+    let inv_rz = 1.0f32 / std.f32.max(0.001f32, rz)
+    let sf = seed.to_f32()
+    let base_v = m.vertices.len().to_u32()
+    for ri in 0..(nr + 1u32) {
+        let v = ri.to_f32() / nr.to_f32()
+        let th = v * pi
+        let sy_raw = -std.f32.cos(th)
+        let sr = std.f32.sin(th)
+        let sy = if sy_raw < 0.0f32 { sy_raw * 0.46f32 } else { sy_raw }
+        let col = if v < 0.45f32 {
+            bk_lerp_rgba(col_deep, col_mid, v / 0.45f32)
+        } else {
+            bk_lerp_rgba(col_mid, col_sun, (v - 0.45f32) / 0.55f32)
+        }
+        let scallop_env = if sy_raw < 0.0f32 { 0.35f32 } else { 1.0f32 }
+        for si in 0..ns {
+            let ph = (si.to_f32() / ns.to_f32()) * two_pi
+            let dx = sr * std.f32.cos(ph)
+            let dz = sr * std.f32.sin(ph)
+            let scallop = 1.0f32 + scallop_env * (
+                0.032f32 * std.f32.sin(ph * 5.0f32 + sf * 0.7f32) * sr
+                + 0.013f32 * std.f32.cos(ph * 3.0f32 - sy * 2.0f32 + sf * 1.1f32)
+            )
+            let p = math.Vec3.new(center.x + dx * rx * scallop, center.y + sy * ry, center.z + dz * rz * scallop)
+            let n = math.Vec3.new(dx * inv_rx, std.f32.max(sy, -0.22f32) * 0.72f32 + 0.28f32, dz * inv_rz).normalize_or_zero()
+            m.vertices.push(fletch_3d.Vertex3D.new(p, n, bk_triplanar_uv(p, n), col))
+        }
+    }
+    for ri in 0..nr {
+        let r0 = base_v + ri * ns
+        let r1 = base_v + (ri + 1u32) * ns
+        for si in 0..ns {
+            let sn = (si + 1u32) % ns
+            let v0 = r0 + si
+            let v1 = r0 + sn
+            let v2 = r1 + sn
+            let v3 = r1 + si
+            m.indices.push(v0); m.indices.push(v1); m.indices.push(v2)
+            m.indices.push(v0); m.indices.push(v2); m.indices.push(v3)
+        }
+    }
+}
+
 priv fn bk_canopy_layered_shelf(
     mut op: fletch_3d.Mesh3D,
     center: math.Vec3,
@@ -67,11 +124,8 @@ priv fn bk_canopy_layered_shelf(
     leaf_mid: fletch_core.Rgba,
     leaf_sun: fletch_core.Rgba,
 ) {
-    // Flat-bottomed tiered woodland canopy bough shelf + sunlit upper crown & scalloped rim lobes
-    bk_sphere(mut op, math.Vec3.new(center.x, center.y - ry * 0.24f32, center.z), rx * 1.02f32, ry * 0.42f32, rz * 0.94f32, 6u32, 12u32, leaf_deep, leaf_mid)
-    bk_smoke_puff(mut op, math.Vec3.new(center.x, center.y + ry * 0.14f32, center.z + 0.06f32), rx * 0.88f32, ry * 0.68f32, rz * 0.82f32, 10u32, 14u32, seed, leaf_mid, leaf_sun)
-    bk_sphere(mut op, math.Vec3.new(center.x - rx * 0.56f32, center.y - ry * 0.08f32, center.z + 0.26f32), rx * 0.44f32, ry * 0.40f32, rz * 0.56f32, 6u32, 10u32, leaf_deep, leaf_mid)
-    bk_sphere(mut op, math.Vec3.new(center.x + rx * 0.58f32, center.y - ry * 0.06f32, center.z + 0.22f32), rx * 0.42f32, ry * 0.38f32, rz * 0.54f32, 6u32, 10u32, leaf_mid, leaf_sun)
+    // Single continuous flat-bottomed organic canopy dome (zero intra-shelf interpenetration seams)
+    bk_canopy_dome(mut op, center, rx, ry, rz, seed, leaf_deep, leaf_mid, leaf_sun)
 }
 
 priv fn bk_canopy_distant_grove(mut op: fletch_3d.Mesh3D, cx: f32, base_y: f32, cz: f32, rad: f32, gi: i32) {
@@ -108,9 +162,9 @@ priv fn bk_canopy_distant_grove(mut op: fletch_3d.Mesh3D, cx: f32, base_y: f32, 
     bk_tube_seg(mut op, yr0, yr1, rad * 0.28f32, rad * 0.16f32, 7u32, bark_b, bark_t)
     // Flat-bottomed layered misty sage-emerald canopy billows
     let cy = base_y + 9.2f32 + bk_hash(209i32, gi, 19i32) * 0.45f32
-    bk_canopy_layered_shelf(mut op, math.Vec3.new(cx, cy + 0.45f32, cz + 0.45f32), 2.85f32, 0.92f32, 1.95f32, gi * 17i32 + 1i32, leaf_deep, leaf_mid, leaf_sun)
-    bk_canopy_layered_shelf(mut op, math.Vec3.new(yl1.x - 0.35f32, cy - 0.15f32, cz + 0.72f32), 2.25f32, 0.78f32, 1.65f32, gi * 17i32 + 5i32, leaf_deep, leaf_mid, leaf_sun)
-    bk_canopy_layered_shelf(mut op, math.Vec3.new(yr1.x + 0.35f32, cy - 0.05f32, cz + 0.66f32), 2.35f32, 0.80f32, 1.70f32, gi * 17i32 + 9i32, leaf_deep, leaf_mid, leaf_sun)
+    bk_canopy_layered_shelf(mut op, math.Vec3.new(cx, cy + 0.45f32, cz + 0.12f32), 2.85f32, 0.92f32, 0.70f32, gi * 17i32 + 1i32, leaf_deep, leaf_mid, leaf_sun)
+    bk_canopy_layered_shelf(mut op, math.Vec3.new(yl1.x - 0.35f32, cy - 0.15f32, cz + 0.96f32), 2.25f32, 0.78f32, 0.56f32, gi * 17i32 + 5i32, leaf_deep, leaf_mid, leaf_sun)
+    bk_canopy_layered_shelf(mut op, math.Vec3.new(yr1.x + 0.35f32, cy - 0.05f32, cz + 0.92f32), 2.35f32, 0.80f32, 0.58f32, gi * 17i32 + 9i32, leaf_deep, leaf_mid, leaf_sun)
     // Curved hanging moss curtains draping beneath the distant Y-fork boughs
     for mc in 0..3i32 {
         let mx = cx - 2.1f32 + mc.to_f32() * 2.1f32
@@ -353,17 +407,18 @@ priv fn bk_canopy_arch_tree(mut op: fletch_3d.Mesh3D, base: math.Vec3, rad: f32,
     let cy = base.y + 5.95f32 + h_jit * 0.5f32
     let sh_x: [f32; 7] = [-2.42f32, -1.24f32, 0.02f32, 1.28f32, 2.42f32, -1.78f32, 1.72f32]
     let sh_y: [f32; 7] = [-0.22f32, 0.28f32, 0.58f32, 0.32f32, -0.18f32, 0.72f32, 0.76f32]
-    let sh_z: [f32; 7] = [0.10f32, 0.64f32, 0.34f32, 0.72f32, 0.14f32, -0.22f32, -0.18f32]
+    let sh_z: [f32; 7] = [-0.44f32, 0.96f32, 0.18f32, 1.02f32, -0.40f32, -1.08f32, -1.04f32]
     let sh_rx: [f32; 7] = [1.45f32, 1.78f32, 2.05f32, 1.76f32, 1.42f32, 1.38f32, 1.35f32]
     let sh_ry: [f32; 7] = [0.50f32, 0.58f32, 0.68f32, 0.58f32, 0.48f32, 0.52f32, 0.52f32]
     for si in 0..7u64 {
         let sc = math.Vec3.new(base.x + sh_x[si] * w_jit, cy + sh_y[si], base.z + sh_z[si])
-        let lo_c = if si % 2u64 == 0u64 { leaf_deep } else { leaf_b }
-        let mid_c = if si % 2u64 == 0u64 { leaf_moss } else { leaf_lime }
-        let hi_c = if si < 5u64 { leaf_sun } else { leaf_lime }
-        bk_canopy_layered_shelf(mut op, sc, sh_rx[si] * w_jit, sh_ry[si], sh_rx[si] * 0.48f32 * w_jit, ti * 29i32 + si.to_i32(), lo_c, mid_c, hi_c)
+        let is_warm_tier = si == 1u64 || si == 2u64 || si == 3u64
+        let lo_c = if is_warm_tier { leaf_b } else { leaf_deep }
+        let mid_c = if is_warm_tier { leaf_lime } else { leaf_moss }
+        let hi_c = if is_warm_tier { leaf_sun } else { leaf_lime }
+        bk_canopy_layered_shelf(mut op, sc, sh_rx[si] * w_jit, sh_ry[si], sh_rx[si] * 0.24f32 * w_jit, ti * 29i32 + si.to_i32(), lo_c, mid_c, hi_c)
         if si < 5u64 {
-            bk_canopy_rim_leaf_drape(mut op, sc.x - sh_rx[si] * 0.70f32 * w_jit, sc.x + sh_rx[si] * 0.70f32 * w_jit, sc.y - sh_ry[si] * 0.28f32, sc.z + sh_rx[si] * 0.42f32 * w_jit, ti * 31i32 + si.to_i32())
+            bk_canopy_rim_leaf_drape(mut op, sc.x - sh_rx[si] * 0.70f32 * w_jit, sc.x + sh_rx[si] * 0.70f32 * w_jit, sc.y - sh_ry[si] * 0.28f32, sc.z + sh_rx[si] * 0.22f32 * w_jit, ti * 31i32 + si.to_i32())
         }
     }
     // 2 curved leafy liana loops suspended gracefully between cathedral boughs

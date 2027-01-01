@@ -217,4 +217,47 @@ describe('mobilePerf helpers', () => {
     }
     expect(afterWarmupMs).toBe(1350);
   });
+
+  test('BloodDrsGovernor ignores isolated 33.3ms vsync spikes and absorbs post-resize 66.7ms stalls', () => {
+    const gov = new BloodDrsGovernor({
+      minScale: 0.72,
+      maxScale: 1.0,
+      step: 0.05,
+      minAdjustIntervalMs: 900,
+      postResizeGraceFrames: 4,
+    });
+    let t = 0;
+    let changes = 0;
+    for (let i = 0; i < 240; i++) {
+      const dt = i > 0 && i % 60 === 0 ? 33.3 : 16.67;
+      t += dt;
+      if (gov.update(dt, t, false).changed) changes += 1;
+    }
+    expect(gov.scale).toBe(1.0);
+    expect(changes).toBe(0);
+
+    // Trigger one genuine downscale (1.0 -> 0.95) via sustained 24ms frames
+    let downscaledAt = -1;
+    for (let i = 0; i < 60; i++) {
+      t += 24;
+      const r = gov.update(24, t, false);
+      if (r.changed) {
+        downscaledAt = i;
+        break;
+      }
+    }
+    expect(downscaledAt).toBeGreaterThanOrEqual(0);
+    expect(gov.scale).toBe(0.95);
+
+    // Immediate 66.7ms RT-reallocation stall followed by 16.67ms steady frames must not cascade
+    t += 66.7;
+    expect(gov.update(66.7, t, false)).toEqual({ scale: 0.95, changed: false, stepDownQuality: false });
+    let cascadeChanges = 0;
+    for (let i = 0; i < 120; i++) {
+      t += 16.67;
+      if (gov.update(16.67, t, false).changed) cascadeChanges += 1;
+    }
+    expect(cascadeChanges).toBe(0);
+    expect(gov.scale).toBe(0.95);
+  });
 });

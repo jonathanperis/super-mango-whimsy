@@ -1339,8 +1339,9 @@ test "Wave 42a fused mist + FXAA/CAS + lazy rt_depth_snap + ping-pong post RTs" 
         st_gap.biome = .CanopyGlade
         st_gap.floor_gaps_px = [720.0f32]
         r.reload_stage(move st_gap)
-        assert !r.rt_depth_snap.is_none()
+        assert r.rt_depth_snap.is_none()
         r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
+        assert !r.last_depth_copy_ok
         r.unload()
         bank.unload()
     }
@@ -3686,7 +3687,7 @@ test "wave45a_shader_guards_and_5_target_codegen" {
     assert SMW_WATER_WGSL.contains("if (is_front > 0.005)")
     assert SMW_SKY_DOME_WGSL.contains("if (eff_aurora > 0.01 && h > -0.19)")
     assert SMW_SKY_DOME_WGSL.contains("if (rnd1 > 0.76)")
-    assert SMW_DOF_2D_WGSL.contains("let ca = cos(ang0)")
+    assert SMW_DOF_2D_WGSL.contains("let ca = dof_fast_sin01(h_ang + 0.25)")
     assert !SMW_DOF_2D_WGSL.contains("gstep * 15.0")
 }
 
@@ -3920,5 +3921,93 @@ test "wave45d single shadow gating, 3-mip bloom, and 1-tap bloom composite" {
     assert SMW_FOLIAGE_WIND_WGSL.contains("wpos.z > -5.8")
     assert !SMW_WATER_WGSL.contains("rc_r")
     assert desired_bloom_mips(RenderPipelineConfig.gpu_1280x720()) == 3u32
+}
+
+test "wave45e zero-pow shaders, single-pass rt_scene, apply_live_lighting water-gap retention, and unified canopy dome" {
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok
+    assert rep.shaders_parsed == 7u32 && rep.targets_expected == 35u32 && rep.targets_emitted == 35u32
+
+    let sm2 = fletch_2d.ShaderSlotMap.new()
+    let ok2 = try {
+        let did = sm2.load_wgsl("wave45e_dof", SMW_DOF_2D_WGSL)?
+        assert sm2.emit_wgsl_2d_source(did)?.len() > 0u64
+        assert sm2.emit_msl_source(did)?.len() > 0u64
+        assert sm2.emit_glsl450_source(did)?.len() > 0u64
+        assert sm2.emit_glsl_es300_source(did)?.len() > 0u64
+        assert sm2.emit_hlsl50_source(did)?.len() > 0u64
+
+        let oid = sm2.load_wgsl("wave45e_og", SMW_OUTPUT_GRADE_2D_WGSL)?
+        assert sm2.emit_wgsl_2d_source(oid)?.len() > 0u64
+        assert sm2.emit_msl_source(oid)?.len() > 0u64
+        assert sm2.emit_glsl450_source(oid)?.len() > 0u64
+        assert sm2.emit_glsl_es300_source(oid)?.len() > 0u64
+        assert sm2.emit_hlsl50_source(oid)?.len() > 0u64
+
+        let fid = sm2.load_wgsl("wave45e_fxaa", SMW_FXAA_CAS_2D_WGSL)?
+        assert sm2.emit_wgsl_2d_source(fid)?.len() > 0u64
+        assert sm2.emit_msl_source(fid)?.len() > 0u64
+        assert sm2.emit_glsl450_source(fid)?.len() > 0u64
+        assert sm2.emit_glsl_es300_source(fid)?.len() > 0u64
+        assert sm2.emit_hlsl50_source(fid)?.len() > 0u64
+        true
+    } catch {
+        fletch_2d.ShaderError.CompileFailed { message } => {
+            let _ = message
+            false
+        },
+        fletch_2d.ShaderError.InvalidShader => false,
+        fletch_2d.ShaderError.RenderFailed { message } => {
+            let _ = message
+            false
+        },
+    }
+    assert ok2
+
+    assert !SMW_CLAY_STRATA_WGSL.contains("pow(")
+    assert !SMW_TURF_CLAY_WGSL.contains("pow(")
+    assert !SMW_BACKDROP_CLAY_WGSL.contains("pow(")
+    assert !SMW_FOLIAGE_WIND_WGSL.contains("pow(")
+    assert !SMW_WATER_WGSL.contains("pow(")
+    assert !SMW_SKY_DOME_WGSL.contains("pow(")
+    assert !SMW_DOF_2D_WGSL.contains("pow(")
+    assert SMW_DOF_2D_WGSL.contains("z0 < 23.0")
+    assert SMW_DOF_2D_WGSL.contains("dof_fast_sin01")
+    assert !SMW_WATER_WGSL.contains("sample_scene_depth")
+    assert SMW_OUTPUT_GRADE_2D_WGSL.contains("pow124_vec3")
+    assert SMW_OUTPUT_GRADE_2D_WGSL.contains("pow22_vec3")
+    assert SMW_OUTPUT_GRADE_2D_WGSL.contains("0.006262 - 0.361215 * s3")
+    assert !SMW_OUTPUT_GRADE_2D_WGSL.contains("safe_pow1(cl, 0.41666667)")
+    assert SMW_FXAA_CAS_2D_WGSL.contains("cas_rng > 0.006")
+
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let bank = AssetBank.new()
+        bank.populate_procedural_fallbacks()
+        let st_magma = builtin_stage_1_1_visual()
+        st_magma.biome = .MagmaBasalt
+        st_magma.lighting = .AlpenglowSunset
+        st_magma.floor_gaps_px = [320.0f32, 560.0f32]
+        let cfg = RenderPipelineConfig.gpu_1280x720()
+        cfg.width = 64u32
+        cfg.height = 36u32
+        cfg.enable_csm = false
+        let r = DioramaRenderer.create(cfg, move st_magma)
+        assert r.rt_depth_snap.is_none()
+        assert r.terrain.gap_centers_x.len() == 2u64
+        r.interaction_force_upload = false
+        r.apply_live_lighting(.AlpenglowSunset)
+        assert r.interaction_force_upload
+        assert r.terrain.gap_centers_x.len() == 2u64
+        r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
+        assert !r.last_depth_copy_ok
+
+        let st_canopy = builtin_stage_1_1_visual()
+        st_canopy.biome = .CanopyGlade
+        let kit_c = build_biome_kit_gpu_ex(st_canopy, false)
+        assert kit_c.opaque_verts > 0u64
+        kit_c.unload()
+        r.unload()
+        bank.unload()
+    }
 }
 
