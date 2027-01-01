@@ -22,6 +22,29 @@ priv fn is_safe_cloud_key(k: str) -> bool {
     true
 }
 
+priv fn clamp_epoch_i64(fv: f64) -> Option<i64> {
+    if !std.f64.is_finite(fv) { return .None }
+    .Some(std.f64.clamp(fv, -9.0e15, 9.0e15).to_i64())
+}
+
+priv fn sat_add_u32(a: u32, b: u32) -> u32 {
+    let s = a.to_u64() + b.to_u64()
+    std.num.min(1000000000u64, s).to_u32()
+}
+
+priv fn is_valid_ach_id(s: str) -> bool {
+    let b: [u8] = s
+    if b.len() < 5u64 || b.len() > 48u64 { return false }
+    b[0] == 'a' && b[1] == 'c' && b[2] == 'h' && b[3] == '_'
+}
+
+priv fn is_valid_official_stage_id(s: str) -> bool {
+    if s == "00_sandbox_01" { return true }
+    let b: [u8] = s
+    if b.len() != 5u64 { return false }
+    b[0] == 'w' && b[1] >= '1' && b[1] <= '7' && b[2] == '_' && b[3] == 'p' && b[4] >= '1' && b[4] <= '5'
+}
+
 pub fn parse_cloud_envelope(raw_bytes: [u8]) -> CloudEnvelope {
     if raw_bytes.len() == 0u64 {
         return CloudEnvelope { ok: false, entries: [] }
@@ -39,7 +62,7 @@ pub fn parse_cloud_envelope(raw_bytes: [u8]) -> CloudEnvelope {
                         match m.get("updatedAt") {
                             .Some(u) => {
                                 match u.as_f64() {
-                                    .Some(fv) => { if std.f64.is_finite(fv) { meta_updated = fv.to_i64() } }
+                                    .Some(fv) => { if clamp_epoch_i64(fv) is .Some(v) { meta_updated = v } }
                                     .None => {}
                                 }
                             }
@@ -70,7 +93,7 @@ pub fn parse_cloud_envelope(raw_bytes: [u8]) -> CloudEnvelope {
                                                                 .Some(kv) => {
                                                                     match kv.as_f64() {
                                                                         .Some(tv) => {
-                                                                            if std.f64.is_finite(tv) { ts = tv.to_i64() }
+                                                                            if clamp_epoch_i64(tv) is .Some(v) { ts = v }
                                                                         }
                                                                         .None => {}
                                                                     }
@@ -287,7 +310,7 @@ priv fn unlock_one(mut t: SteamProgressTracker, id: str, mut newly: Vec<str>) {
 
 priv fn flush_pending_coins(mut t: SteamProgressTracker) {
     if t.pending_coins > 0u32 {
-        t.stat_coins_collected = t.stat_coins_collected + t.pending_coins
+        t.stat_coins_collected = sat_add_u32(t.stat_coins_collected, t.pending_coins)
         t.pending_coins = 0u32
     }
 }
@@ -308,14 +331,14 @@ pub struct StageClearInput {
 
 pub fn SteamProgressTracker.record_stage_clear(mut t: SteamProgressTracker, inp: view StageClearInput) -> Vec<str> {
     let newly: Vec<str> = []
-    t.stat_stages_cleared = t.stat_stages_cleared + 1u32
+    t.stat_stages_cleared = sat_add_u32(t.stat_stages_cleared, 1u32)
     unlock_one(mut t, "ach_first_clear", mut newly)
     if inp.is_s_rank {
-        t.stat_s_rank_clears = t.stat_s_rank_clears + 1u32
+        t.stat_s_rank_clears = sat_add_u32(t.stat_s_rank_clears, 1u32)
         unlock_one(mut t, "ach_s_rank", mut newly)
     }
     if inp.no_damage {
-        t.stat_no_damage_clears = t.stat_no_damage_clears + 1u32
+        t.stat_no_damage_clears = sat_add_u32(t.stat_no_damage_clears, 1u32)
         unlock_one(mut t, "ach_no_damage", mut newly)
     }
     if inp.under_par { unlock_one(mut t, "ach_speedrun_par", mut newly) }
@@ -349,12 +372,12 @@ pub fn SteamProgressTracker.record_stage_clear(mut t: SteamProgressTracker, inp:
 
 pub fn SteamProgressTracker.record_coin_collected(mut t: SteamProgressTracker, count: u32) {
     if count == 0u32 { return }
-    t.pending_coins = t.pending_coins + count
+    t.pending_coins = sat_add_u32(t.pending_coins, count)
     if t.pending_coins >= 10u32 { flush_pending_coins(mut t) }
 }
 
 pub fn SteamProgressTracker.record_wonder_coin_collected(mut t: SteamProgressTracker) {
-    t.stat_wonder_coins_collected = t.stat_wonder_coins_collected + 1u32
+    t.stat_wonder_coins_collected = sat_add_u32(t.stat_wonder_coins_collected, 1u32)
     flush_pending_coins(mut t)
 }
 
@@ -366,21 +389,21 @@ pub fn SteamProgressTracker.record_wonder_seed_collected(mut t: SteamProgressTra
 
 pub fn SteamProgressTracker.record_enemy_stomped(mut t: SteamProgressTracker) -> Vec<str> {
     let newly: Vec<str> = []
-    t.stat_enemies_stomped = t.stat_enemies_stomped + 1u32
+    t.stat_enemies_stomped = sat_add_u32(t.stat_enemies_stomped, 1u32)
     if t.stat_enemies_stomped >= 25u32 { unlock_one(mut t, "ach_stomp_combo_25", mut newly) }
     newly
 }
 
 pub fn SteamProgressTracker.record_key_collected(mut t: SteamProgressTracker) -> Vec<str> {
     let newly: Vec<str> = []
-    t.stat_keys_collected = t.stat_keys_collected + 1u32
+    t.stat_keys_collected = sat_add_u32(t.stat_keys_collected, 1u32)
     unlock_one(mut t, "ach_key_master", mut newly)
     newly
 }
 
 pub fn SteamProgressTracker.record_p_switch_activated(mut t: SteamProgressTracker) -> Vec<str> {
     let newly: Vec<str> = []
-    t.stat_p_switches_triggered = t.stat_p_switches_triggered + 1u32
+    t.stat_p_switches_triggered = sat_add_u32(t.stat_p_switches_triggered, 1u32)
     unlock_one(mut t, "ach_pswitch_pro", mut newly)
     newly
 }
@@ -454,7 +477,7 @@ priv fn read_progress_u32(root: view std.json.DocNode, key: str, current: u32) -
     match root.get(key) {
         .Some(v) => match v.as_f64() {
             .Some(n) => if std.f64.is_finite(n) && n >= 0.0 {
-                let parsed = n.to_u32()
+                let parsed = std.f64.clamp(n, 0.0, 1000000000.0).to_u32()
                 if parsed > current { parsed } else { current }
             } else { current },
             .None => current,
@@ -464,7 +487,7 @@ priv fn read_progress_u32(root: view std.json.DocNode, key: str, current: u32) -
 }
 
 pub fn SteamProgressTracker.to_progress_json(t: view SteamProgressTracker, last_stage_id: str) -> str {
-    let total_coins = t.stat_coins_collected + t.pending_coins
+    let total_coins = sat_add_u32(t.stat_coins_collected, t.pending_coins)
     let out = "{\"stages_cleared\":${t.stat_stages_cleared},\"stages_saved\":${t.stat_stages_saved},\"workshop_published\":${t.stat_workshop_published},\"coins_collected\":${total_coins},\"wonder_coins_collected\":${t.stat_wonder_coins_collected},\"enemies_stomped\":${t.stat_enemies_stomped},\"no_damage_clears\":${t.stat_no_damage_clears},\"s_rank_clears\":${t.stat_s_rank_clears},\"keys_collected\":${t.stat_keys_collected},\"p_switches_triggered\":${t.stat_p_switches_triggered},\"packs_created\":${t.stat_packs_created},\"last_stage\":${json_quote_str(last_stage_id)}"
     out.push(",\"unlocked_ids\":[")
     for i in 0..t.unlocked_ids.len() {
@@ -506,16 +529,24 @@ pub fn SteamProgressTracker.hydrate_from_progress_json(mut t: SteamProgressTrack
     t.stat_p_switches_triggered = read_progress_u32(root, "p_switches_triggered", t.stat_p_switches_triggered)
     t.stat_packs_created = read_progress_u32(root, "packs_created", t.stat_packs_created)
     if root.get("unlocked_ids") is .Some(arr) {
-        for i in 0..arr.len() {
+        let lim = std.num.min(64u64, arr.len())
+        for i in 0..lim {
+            if t.unlocked_ids.len() >= 64u64 { break }
             if arr.at(i) is .Some(it) && it.as_str() is .Some(s) {
-                push_unique_str(mut t.unlocked_ids, s)
+                if is_valid_ach_id(s) {
+                    push_unique_str(mut t.unlocked_ids, s)
+                }
             }
         }
     }
     if root.get("cleared_official_ids") is .Some(arr) {
-        for i in 0..arr.len() {
+        let lim = std.num.min(64u64, arr.len())
+        for i in 0..lim {
+            if t.cleared_official_ids.len() >= 64u64 { break }
             if arr.at(i) is .Some(it) && it.as_str() is .Some(s) {
-                push_unique_str(mut t.cleared_official_ids, s)
+                if is_valid_official_stage_id(s) {
+                    push_unique_str(mut t.cleared_official_ids, s)
+                }
             }
         }
     }

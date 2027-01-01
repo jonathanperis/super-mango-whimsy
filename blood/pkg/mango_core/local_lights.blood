@@ -185,17 +185,21 @@ pub fn LocalLightManager.set_lights(mut m: LocalLightManager, inputs: [LocalLigh
     for i in 0..inputs.len() {
         let inp: view LocalLightInput = inputs[i]
         if !std.f64.is_finite(inp.x) || !std.f64.is_finite(inp.y) || !std.f64.is_finite(inp.z) { continue }
-        if !(inp.radius > 0.05) || !(inp.intensity > 0.001) { continue }
+        if !std.f64.is_finite(inp.radius) || !(inp.radius > 0.05) || inp.radius > 200.0 { continue }
+        if !std.f64.is_finite(inp.intensity) || !(inp.intensity > 0.001) { continue }
         let rgb = parse_hex_linear_rgb(inp.color_hex.clone())
-        let fa = if inp.flicker_amp < 0.0 { 0.0 } else if inp.flicker_amp > 0.65 { 0.65 } else { inp.flicker_amp }
-        let ff = if inp.flicker_freq > 0.0 { inp.flicker_freq } else { 0.0 }
+        let raw_fa = if std.f64.is_finite(inp.flicker_amp) { inp.flicker_amp } else { 0.0 }
+        let fa = if raw_fa < 0.0 { 0.0 } else if raw_fa > 0.65 { 0.65 } else { raw_fa }
+        let ff = if std.f64.is_finite(inp.flicker_freq) && inp.flicker_freq > 0.0 { inp.flicker_freq } else { 0.0 }
+        let ph = if std.f64.is_finite(inp.phase) { inp.phase } else { 0.0 }
+        let pr = if std.f64.is_finite(inp.priority) { inp.priority } else { 0.0 }
         parsed.push(InternalLocalLight {
             id: inp.id.clone(),
             x: inp.x, y: inp.y, z: inp.z, radius: inp.radius,
             r: rgb.0, g: rgb.1, b: rgb.2,
             base_intensity: inp.intensity,
-            flicker_amp: fa, flicker_freq: ff, phase: inp.phase,
-            priority: inp.priority, hero_shadow: inp.hero_shadow,
+            flicker_amp: fa, flicker_freq: ff, phase: ph,
+            priority: pr, hero_shadow: inp.hero_shadow,
         })
     }
 

@@ -167,12 +167,19 @@ pub fn CoursePackRunner.on_stage_cleared(mut r: CoursePackRunner, time_sec: f32,
     r.last_stage_time_sec = safe_t
     r.last_stage_coins = coins
     r.total_time_sec = r.total_time_sec + safe_t
-    r.total_coins = r.total_coins + coins
-    r.score = r.score + coins * 100u32 + 500u32
+    let total_c_u64 = std.num.min(999999999u64, r.total_coins.to_u64() + coins.to_u64())
+    r.total_coins = total_c_u64.to_u32()
+    let score_gain = coins.to_u64() * 100u64 + 500u64
+    let new_score = std.num.min(999999999u64, r.score.to_u64() + score_gain)
+    r.score = new_score.to_u32()
     r.got_extra_life = false
-    while r.score >= r.next_extra_life_at {
-        r.lives = std.num.min(99u32, r.lives + 1u32)
-        r.next_extra_life_at = r.next_extra_life_at + r.score_per_life
+    let spl = std.num.max(100u64, r.score_per_life.to_u64())
+    if new_score >= r.next_extra_life_at.to_u64() {
+        let gained = (new_score - r.next_extra_life_at.to_u64()) / spl + 1u64
+        let next_lives = std.num.min(99u64, r.lives.to_u64() + gained)
+        r.lives = next_lives.to_u32()
+        let next_at = std.num.min(999999999u64, r.next_extra_life_at.to_u64() + gained * spl)
+        r.next_extra_life_at = next_at.to_u32()
         r.got_extra_life = true
     }
     if (r.stage_index + 1u32).to_u64() < r.stages.len() {
@@ -403,15 +410,21 @@ pub fn EndlessWorkshopRunner.on_stage_cleared(mut r: EndlessWorkshopRunner, time
     let safe_t = if std.f32.is_finite(time_sec) && time_sec > 0.0f32 { time_sec } else { 0.0f32 }
     r.last_stage_time_sec = safe_t
     r.last_stage_coins = coins
-    r.streak = r.streak + 1u32
-    r.score = r.score + coins * 100u32 + 500u32 + r.streak * 150u32
+    r.streak = std.num.min(999999999u64, r.streak.to_u64() + 1u64).to_u32()
+    let score_gain = coins.to_u64() * 100u64 + 500u64 + r.streak.to_u64() * 150u64
+    let new_score = std.num.min(999999999u64, r.score.to_u64() + score_gain)
+    r.score = new_score.to_u32()
     r.got_extra_life = false
-    while r.score >= r.next_extra_life_at {
-        r.lives = std.num.min(99u32, r.lives + 1u32)
-        r.next_extra_life_at = r.next_extra_life_at + ENDLESS_SCORE_PER_LIFE
+    let spl = ENDLESS_SCORE_PER_LIFE.to_u64()
+    if new_score >= r.next_extra_life_at.to_u64() {
+        let gained = (new_score - r.next_extra_life_at.to_u64()) / spl + 1u64
+        let next_lives = std.num.min(99u64, r.lives.to_u64() + gained)
+        r.lives = next_lives.to_u32()
+        let next_at = std.num.min(999999999u64, r.next_extra_life_at.to_u64() + gained * spl)
+        r.next_extra_life_at = next_at.to_u32()
         r.got_extra_life = true
     }
-    r.stats.total_clears = r.stats.total_clears + 1u32
+    r.stats.total_clears = std.num.min(999999999u64, r.stats.total_clears.to_u64() + 1u64).to_u32()
     if r.streak > r.stats.best_streak { r.stats.best_streak = r.streak }
     if r.score > r.stats.high_score { r.stats.high_score = r.score }
     r.status = .StageClear

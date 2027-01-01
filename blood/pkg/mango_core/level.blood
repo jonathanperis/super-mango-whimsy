@@ -179,7 +179,7 @@ priv fn push_u64_dec(mut out: Vec<u8>, v: u64) {
 }
 
 priv fn push_canonical_number(mut out: Vec<u8>, v: f64) {
-    if !std.f64.is_finite(v) {
+    if !std.f64.is_finite(v) || std.f64.abs(v) > 9.0e15 {
         out.push_str("null")
         return
     }
@@ -283,11 +283,15 @@ pub fn json_quote_str(s: str) -> str {
 /// Serializes any `std.json.DocNode` deterministically to UTF-8 JSON.
 pub fn canonical_doc_node_to_json(node: std.json.DocNode) -> str {
     let out: Vec<u8> = Vec.with_capacity_u8(256u64)
-    push_canonical_doc_node(mut out, node)
+    push_canonical_doc_node(mut out, node, 0u32)
     std.text.from_utf8_lossy(out)
 }
 
-priv fn push_canonical_doc_node(mut out: Vec<u8>, node: std.json.DocNode) {
+priv fn push_canonical_doc_node(mut out: Vec<u8>, node: std.json.DocNode, depth: u32) {
+    if depth > 64u32 {
+        out.push_str("null")
+        return
+    }
     if node.is_null() {
         out.push_str("null")
     } else if node.is_bool() {
@@ -316,7 +320,7 @@ priv fn push_canonical_doc_node(mut out: Vec<u8>, node: std.json.DocNode) {
                 .Some(el) => {
                     if !first { out.push(',') }
                     first = false
-                    push_canonical_doc_node(mut out, el)
+                    push_canonical_doc_node(mut out, el, depth + 1u32)
                 }
                 .None => { break }
             }
@@ -351,7 +355,7 @@ priv fn push_canonical_doc_node(mut out: Vec<u8>, node: std.json.DocNode) {
                     first = false
                     push_json_str(mut out, k)
                     out.push(':')
-                    push_canonical_doc_node(mut out, val)
+                    push_canonical_doc_node(mut out, val, depth + 1u32)
                 }
                 .None => {}
             }
@@ -372,7 +376,7 @@ priv fn emit_array_field(mut out: Vec<u8>, root: std.json.DocNode, key: str, fir
     emit_field_key(mut out, key, first)
     match root.get(key) {
         .Some(v) => {
-            if v.is_null() { out.push_str("[]") } else { push_canonical_doc_node(mut out, v) }
+            if v.is_null() { out.push_str("[]") } else { push_canonical_doc_node(mut out, v, 0u32) }
         }
         .None => out.push_str("[]"),
     }
@@ -381,7 +385,7 @@ priv fn emit_array_field(mut out: Vec<u8>, root: std.json.DocNode, key: str, fir
 priv fn emit_nullable_field(mut out: Vec<u8>, root: std.json.DocNode, key: str, first: bool) {
     emit_field_key(mut out, key, first)
     match root.get(key) {
-        .Some(v) => push_canonical_doc_node(mut out, v),
+        .Some(v) => push_canonical_doc_node(mut out, v, 0u32),
         .None => out.push_str("null"),
     }
 }
@@ -391,7 +395,7 @@ priv fn emit_str_default_field(mut out: Vec<u8>, root: std.json.DocNode, key: st
     match root.get(key) {
         .Some(v) => {
             if v.is_null() { push_json_str(mut out, fallback) }
-            else { push_canonical_doc_node(mut out, v) }
+            else { push_canonical_doc_node(mut out, v, 0u32) }
         }
         .None => push_json_str(mut out, fallback),
     }
@@ -402,7 +406,7 @@ priv fn emit_num_default_field(mut out: Vec<u8>, root: std.json.DocNode, key: st
     match root.get(key) {
         .Some(v) => {
             if v.is_null() { push_canonical_number(mut out, fallback) }
-            else { push_canonical_doc_node(mut out, v) }
+            else { push_canonical_doc_node(mut out, v, 0u32) }
         }
         .None => push_canonical_number(mut out, fallback),
     }
@@ -431,7 +435,7 @@ priv fn emit_physics_field(mut out: Vec<u8>, root: std.json.DocNode) {
                     let pk = phys_keys[i]
                     emit_field_key(mut out, pk, i == 0u64)
                     match phys.get(pk) {
-                        .Some(pv) => push_canonical_doc_node(mut out, pv),
+                        .Some(pv) => push_canonical_doc_node(mut out, pv, 0u32),
                         .None => out.push_str("-1"),
                     }
                 }

@@ -19,7 +19,8 @@ priv fn aabb_overlap_3d(a_pos: math.Vec3, a_he: math.Vec3, b_pos: math.Vec3, b_h
 
 @overflow(wrap)
 priv fn hash_mix_f32(h: u64, v: f32) -> u64 {
-    let q = (v * 1000.0f32).to_i64().to_u64()
+    let safe_v = if std.f32.is_finite(v) { std.f32.clamp(v, -1.0e6f32, 1.0e6f32) } else { 0.0f32 }
+    let q = (safe_v * 1000.0f32).to_i64().to_u64()
     (h ^ q) * 1099511628211u64
 }
 

@@ -576,21 +576,44 @@ pub struct MangoFletchWorld {
 
 priv fn fw_doc_f32(node: view std.json.DocNode, key: str, fallback: f32) -> f32 {
     match node.get(key) {
-        .Some(v) => match v.as_f64() { .Some(n) => n.to_f32(), .None => fallback },
+        .Some(v) => match v.as_f64() {
+            .Some(n) => {
+                if !std.f64.is_finite(n) { return fallback }
+                let f = n.to_f32()
+                if std.f32.is_finite(f) { f } else { fallback }
+            }
+            .None => fallback,
+        },
         .None => fallback,
     }
 }
 
 priv fn fw_doc_u32(node: view std.json.DocNode, key: str, fallback: u32) -> u32 {
     match node.get(key) {
-        .Some(v) => match v.as_f64() { .Some(n) => if n >= 0.0 { n.to_u32() } else { fallback }, .None => fallback },
+        .Some(v) => match v.as_f64() {
+            .Some(n) => {
+                if !std.f64.is_finite(n) || n < 0.0 { return fallback }
+                if n >= 4294967295.0 { 4294967295u32 } else { n.to_u32() }
+            }
+            .None => fallback,
+        },
         .None => fallback,
     }
 }
 
+priv fn fw_doc_u32_clamped(node: view std.json.DocNode, key: str, fallback: u32, lo: u32, hi: u32) -> u32 {
+    std.num.clamp(fw_doc_u32(node, key, fallback), lo, hi)
+}
+
 priv fn fw_doc_i32(node: view std.json.DocNode, key: str, fallback: i32) -> i32 {
     match node.get(key) {
-        .Some(v) => match v.as_f64() { .Some(n) => n.to_i32(), .None => fallback },
+        .Some(v) => match v.as_f64() {
+            .Some(n) => {
+                if !std.f64.is_finite(n) { return fallback }
+                std.f64.clamp(n, -2147483647.0, 2147483647.0).to_i32()
+            }
+            .None => fallback,
+        },
         .None => fallback,
     }
 }
@@ -610,7 +633,7 @@ priv fn fw_doc_bool(node: view std.json.DocNode, key: str, fallback: bool) -> bo
 }
 
 priv fn pos_mod_f32(n: f32, m: f32) -> f32 {
-    if m <= 1.0e-6f32 { return 0.0f32 }
+    if !std.f32.is_finite(n) || !std.f32.is_finite(m) || m <= 1.0e-6f32 { return 0.0f32 }
     n - std.f32.floor(n / m) * m
 }
 
@@ -701,8 +724,8 @@ priv fn parse_rail_doc(rv: view std.json.DocNode) -> FwRail {
     let layout = fw_doc_str(rv, "layout", "RECT")
     let x0 = fw_doc_f32(rv, "x", 0.0f32)
     let y0 = fw_doc_f32(rv, "y", 0.0f32)
-    let wt = std.num.max(2u32, fw_doc_u32(rv, "w", 2u32))
-    let ht = std.num.max(2u32, fw_doc_u32(rv, "h", 2u32))
+    let wt = fw_doc_u32_clamped(rv, "w", 2u32, 2u32, 64u32)
+    let ht = fw_doc_u32_clamped(rv, "h", 2u32, 2u32, 64u32)
     let end_cap = fw_doc_i32(rv, "end_cap", 0i32)
     let tiles_x: Vec<f32> = []
     let tiles_y: Vec<f32> = []
@@ -845,8 +868,14 @@ priv fn make_surface_prop(spec: view SurfacePhysicsSpec, extra_flags: u32, drag:
 }
 
 priv fn init_base_world(screen_count: u32, fluid: FluidKind) -> MangoFletchWorld {
-    let cw = fletch_physics3d.CollisionWorld3D.new(512u64)
-    let pw = fletch_physics3d.PhysicsWorld3D.new(math.Vec3.new(0.0f32, -16.666f32, 0.0f32), 128u64, 512u64)
+    init_base_world_with_caps(screen_count, fluid, 512u64, 128u64)
+}
+
+priv fn init_base_world_with_caps(screen_count: u32, fluid: FluidKind, collider_cap: u64, body_cap: u64) -> MangoFletchWorld {
+    let eff_cc = std.num.clamp(collider_cap, 512u64, 8192u64)
+    let eff_bc = std.num.clamp(body_cap, 128u64, 1024u64)
+    let cw = fletch_physics3d.CollisionWorld3D.new(eff_cc)
+    let pw = fletch_physics3d.PhysicsWorld3D.new(math.Vec3.new(0.0f32, -16.666f32, 0.0f32), eff_bc, eff_cc)
 
     let all_surfs: [SurfaceMaterialId; 10] = [
         .Grass, .Wood, .Leaf, .Stone, .Brick, .Cloud, .Ice, .Snow, .LavaCrust, .Starlight,
@@ -1040,8 +1069,10 @@ priv fn spawn_static_box(
 }
 
 pub fn fw_channel_visible_raw(p_switch_timer: f32, p_switch_channel_mask: u8, ch: u8) -> bool {
-    if ch == 0u8 { return true }
-    let ch_active = p_switch_timer > 0.0f32 && (((p_switch_channel_mask & (1u8 << ch)) != 0u8) || ch <= 2u8)
+    if ch == 0u8 || ch >= 8u8 { return true }
+    let bit = 1u8 << ch
+    let pair12_active = (p_switch_channel_mask == 0u8) || ((p_switch_channel_mask & 0x06u8) != 0u8)
+    let ch_active = p_switch_timer > 0.0f32 && (((p_switch_channel_mask & bit) != 0u8) || (pair12_active && ch <= 2u8))
     if ch == 1u8 || ch == 3u8 { ch_active }
     else if ch == 2u8 || ch == 4u8 { !ch_active }
     else { true }
@@ -1062,9 +1093,10 @@ pub fn fw_entity_signal_visible_raw(
             }
         }
     }
-    if ch == 0u8 { return true }
+    if ch == 0u8 || ch >= 8u8 { return true }
     let bit = 1u8 << ch
-    let ch_active = ((active_channel_mask & bit) != 0u8) || (p_switch_timer > 0.0f32 && (((p_switch_channel_mask & bit) != 0u8) || ch <= 2u8))
+    let pair12_active = (p_switch_channel_mask == 0u8) || ((p_switch_channel_mask & 0x06u8) != 0u8)
+    let ch_active = ((active_channel_mask & bit) != 0u8) || (p_switch_timer > 0.0f32 && (((p_switch_channel_mask & bit) != 0u8) || (pair12_active && ch <= 2u8)))
     if ch == 1u8 || ch == 3u8 { ch_active }
     else if ch == 2u8 || ch == 4u8 { !ch_active }
     else { true }
