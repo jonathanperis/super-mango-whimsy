@@ -127,8 +127,11 @@ export class BloodDrsGovernor {
   readonly step: number;
   readonly minAdjustIntervalMs: number;
   readonly warmupFrames: number;
+  readonly postResizeGraceFrames: number;
   private _scale: number;
   private _warmupLeft: number;
+  private _graceLeft = 0;
+  private _slowWindowStreak = 0;
   private _lastAdjustMs = -Infinity;
   private _emaMs = 16.67;
   private _windowFrames = 0;
@@ -142,12 +145,14 @@ export class BloodDrsGovernor {
     step?: number;
     minAdjustIntervalMs?: number;
     warmupFrames?: number;
+    postResizeGraceFrames?: number;
   }) {
     this.minScale = opts?.minScale ?? 0.75;
     this.maxScale = opts?.maxScale ?? 1.0;
     this.step = opts?.step ?? 0.05;
     this.minAdjustIntervalMs = opts?.minAdjustIntervalMs ?? 600;
     this.warmupFrames = Math.max(0, Math.floor(opts?.warmupFrames ?? 0));
+    this.postResizeGraceFrames = Math.max(0, Math.floor(opts?.postResizeGraceFrames ?? 4));
     this._scale = this.maxScale;
     this._warmupLeft = this.warmupFrames;
   }
@@ -159,6 +164,8 @@ export class BloodDrsGovernor {
   reset(): void {
     this._scale = this.maxScale;
     this._warmupLeft = this.warmupFrames;
+    this._graceLeft = 0;
+    this._slowWindowStreak = 0;
     this._lastAdjustMs = -Infinity;
     this._emaMs = 16.67;
     this._windowFrames = 0;
@@ -178,29 +185,45 @@ export class BloodDrsGovernor {
       }
       return { scale: this._scale, changed: false, stepDownQuality: false };
     }
+    if (this._graceLeft > 0) {
+      this._graceLeft -= 1;
+      return { scale: this._scale, changed: false, stepDownQuality: false };
+    }
     this._emaMs = this._emaMs * 0.88 + rawDtMs * 0.12;
     this._windowFrames += 1;
     this._windowSumMs += rawDtMs;
 
     let changed = false;
-    if (nowMs - this._lastAdjustMs >= this.minAdjustIntervalMs && this._windowFrames >= 12) {
+    if (this._windowFrames >= 12) {
       const avgMs = this._windowSumMs / this._windowFrames;
       this._windowFrames = 0;
       this._windowSumMs = 0;
-      const metricMs = Math.max(avgMs, this._emaMs * 0.96);
-      if (metricMs > 17.6 && this._scale > this.minScale + 1e-4) {
-        const next = Math.max(this.minScale, Math.round((this._scale - this.step) * 100) / 100);
-        if (Math.abs(next - this._scale) >= 1e-4) {
-          this._scale = next;
-          changed = true;
-          this._lastAdjustMs = nowMs;
-        }
-      } else if (avgMs < 13.5 && this._emaMs < 14.5 && this._scale < this.maxScale - 1e-4) {
-        const next = Math.min(this.maxScale, Math.round((this._scale + this.step) * 100) / 100);
-        if (Math.abs(next - this._scale) >= 1e-4) {
-          this._scale = next;
-          changed = true;
-          this._lastAdjustMs = nowMs;
+      if (avgMs > 18.0) {
+        this._slowWindowStreak += 1;
+      } else {
+        this._slowWindowStreak = 0;
+      }
+      if (nowMs - this._lastAdjustMs >= this.minAdjustIntervalMs) {
+        if (this._slowWindowStreak >= 2 && this._scale > this.minScale + 1e-4) {
+          const next = Math.max(this.minScale, Math.round((this._scale - this.step) * 100) / 100);
+          if (Math.abs(next - this._scale) >= 1e-4) {
+            this._scale = next;
+            changed = true;
+            this._lastAdjustMs = nowMs;
+            this._graceLeft = this.postResizeGraceFrames;
+            this._slowWindowStreak = 0;
+            this._emaMs = 16.67;
+          }
+        } else if (avgMs < 13.5 && this._emaMs < 14.5 && this._scale < this.maxScale - 1e-4) {
+          const next = Math.min(this.maxScale, Math.round((this._scale + this.step) * 100) / 100);
+          if (Math.abs(next - this._scale) >= 1e-4) {
+            this._scale = next;
+            changed = true;
+            this._lastAdjustMs = nowMs;
+            this._graceLeft = this.postResizeGraceFrames;
+            this._slowWindowStreak = 0;
+            this._emaMs = 16.67;
+          }
         }
       }
     }
