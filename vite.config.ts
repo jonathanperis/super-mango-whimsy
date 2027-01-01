@@ -2,7 +2,18 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 
 const GA_ID_PATTERN = /^G-[A-Z0-9]+$/i;
 
-function googleAnalyticsPlugin(rawId: string): Plugin {
+export function shouldSuppressAnalyticsConsent(
+  search: string,
+  hash: string,
+  isWebDriver: boolean,
+): boolean {
+  if (isWebDriver) return true;
+  const q = new URLSearchParams(search || '');
+  const h = new URLSearchParams((hash || '').replace(/^#/, '').replace(/^\?/, ''));
+  return q.has('shot') || h.has('shot') || q.get('clean') === '1' || h.get('clean') === '1';
+}
+
+export function googleAnalyticsPlugin(rawId: string): Plugin {
   return {
     name: 'super-mango-ga4',
     transformIndexHtml(html) {
@@ -63,7 +74,9 @@ function googleAnalyticsPlugin(rawId: string): Plugin {
         const scriptEl = document.currentScript;
         const id = scriptEl && scriptEl.dataset ? (scriptEl.dataset.gaId || '').trim() : '';
         if (!/^G-[A-Z0-9]+$/i.test(id)) return;
-        if (location.search.includes('shot=')) return;
+        const q = new URLSearchParams(location.search || '');
+        const h = new URLSearchParams((location.hash || '').replace(/^#/, '').replace(/^\?/, ''));
+        if (navigator.webdriver || q.has('shot') || h.has('shot') || q.get('clean') === '1' || h.get('clean') === '1') return;
         const STORAGE_KEY = 'jonathanperis.analytics-consent';
         window.dataLayer = window.dataLayer || [];
         function gtag() { window.dataLayer.push(arguments); }

@@ -236,6 +236,51 @@ pub fn sculpt_cloud_puff_gradient(mut m: fletch_3d.Mesh3D) {
     }
 }
 
+/// Blends multi-lobe bush normals and vertex colors into a cohesive outward canopy dome
+/// while preserving red/yellow berry bud vertices untouched.
+pub fn sculpt_lush_bush_mesh(mut m: fletch_3d.Mesh3D) {
+    let vlen = m.vertices.len()
+    if vlen == 0u64 { return }
+    let min_x = m.vertices[0].pos.x
+    let max_x = m.vertices[0].pos.x
+    let min_y = m.vertices[0].pos.y
+    let max_y = m.vertices[0].pos.y
+    let min_z = m.vertices[0].pos.z
+    let max_z = m.vertices[0].pos.z
+    for vi in 1..vlen {
+        let p = m.vertices[vi].pos
+        if p.x < min_x { min_x = p.x }
+        if p.x > max_x { max_x = p.x }
+        if p.y < min_y { min_y = p.y }
+        if p.y > max_y { max_y = p.y }
+        if p.z < min_z { min_z = p.z }
+        if p.z > max_z { max_z = p.z }
+    }
+    let cx = (min_x + max_x) * 0.5f32
+    let cz = (min_z + max_z) * 0.5f32
+    let rx = std.f32.max(0.05f32, (max_x - min_x) * 0.5f32)
+    let y_span = std.f32.max(0.05f32, max_y - min_y)
+    let rz = std.f32.max(0.05f32, (max_z - min_z) * 0.5f32)
+    let bot_c = fletch_core.Rgba.rgb(42u8, 118u8, 62u8)
+    let mid_c = fletch_core.Rgba.rgb(72u8, 176u8, 64u8)
+    let top_c = fletch_core.Rgba.rgb(122u8, 218u8, 70u8)
+    for vi in 0..vlen {
+        let c = m.vertices[vi].color
+        if c.r.to_i32() > c.g.to_i32() + 35i32 { continue }
+        let p = m.vertices[vi].pos
+        let h = std.f32.clamp((p.y - min_y) / y_span, 0.0f32, 1.0f32)
+        let n_dome = math.Vec3.new((p.x - cx) / rx, h * 1.15f32 + 0.18f32, (p.z - cz) / rz).normalize_or_zero()
+        let raw_n = m.vertices[vi].normal
+        let blended = raw_n.scale(0.18f32).add(n_dome.scale(0.82f32)).normalize_or_zero()
+        m.vertices[vi].normal = if blended.length_sq() > 1e-6f32 { blended } else { math.Vec3.Y }
+        let top_t = std.f32.clamp(h * 0.65f32 + std.f32.clamp((n_dome.y - 0.15f32) / 0.75f32, 0.0f32, 1.0f32) * 0.35f32, 0.0f32, 1.0f32)
+        let base_t = std.f32.clamp((0.28f32 - h) / 0.28f32, 0.0f32, 1.0f32)
+        let hi_c = lerp_carapace_rgba(mid_c, top_c, top_t)
+        let fc = lerp_carapace_rgba(hi_c, bot_c, base_t * 0.72f32)
+        m.vertices[vi].color = fletch_core.Rgba.new(fc.r, fc.g, fc.b, c.a)
+    }
+}
+
 pub fn sculpt_chiseled_boulder_mesh(mut m: fletch_3d.Mesh3D, tint_verts: bool) {
     let vlen = m.vertices.len()
     if vlen == 0u64 { return }
@@ -525,6 +570,10 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
             let clm = p.mesh.clone()
             sculpt_cloud_puff_gradient(mut clm)
             fletch_3d.load_mesh_gpu(clm)
+        } else if key == "meadow_bush" {
+            let bsm = p.mesh.clone()
+            sculpt_lush_bush_mesh(mut bsm)
+            fletch_3d.load_mesh_gpu(bsm)
         } else if is_last_star_inner {
             let sm = p.mesh.clone()
             for v in mut sm.vertices {
@@ -839,6 +888,37 @@ pub fn sanitize_initial_morph_weights(key: str, raw: [f32]) -> Vec<f32> {
     out
 }
 
+/// Widens and lifts hero `"mango"` `MouthSmile` (`index 2`) cleanly above the peach belly rim
+/// while tucking outer tips below the eye ovals for crisp 720p readability without clipping.
+pub fn refine_mango_smile_morph_target(base_mesh: view fletch_3d.Mesh3D, mut targets: Vec<fletch_3d.MorphTarget>) {
+    if targets.len() <= 2u64 { return }
+    let vlen = std.num.min(base_mesh.vertices.len(), targets[2].pos_deltas.len())
+    let half_w: f32 = 0.0f32
+    for vi in 0..vlen {
+        let d = targets[2].pos_deltas[vi]
+        if d.length_sq() > 1e-8f32 {
+            let az = std.f32.abs(base_mesh.vertices[vi].pos.z + d.z)
+            if az > half_w { half_w = az }
+        }
+    }
+    if half_w <= 0.001f32 { return }
+    for vi in 0..vlen {
+        let d = targets[2].pos_deltas[vi]
+        if d.length_sq() > 1e-8f32 {
+            let bp = base_mesh.vertices[vi].pos
+            let sx = bp.x + d.x
+            let sy = bp.y + d.y
+            let sz = bp.z + d.z
+            let u = std.f32.clamp(sz / half_w, -1.0f32, 1.0f32)
+            let u2 = u * u
+            let new_z = sz * 1.20f32
+            let new_y = sy + 0.110f32 * half_w - 0.260f32 * half_w * u2
+            let new_x = sx + 0.025f32 * half_w - 0.030f32 * half_w * u2
+            targets[2].pos_deltas[vi] = math.Vec3.new(new_x - bp.x, new_y - bp.y, new_z - bp.z)
+        }
+    }
+}
+
 /// Parses and uploads a skinned/animated `.glb` (`mango`, `spider`, `fish`) with reusable CPU skinning scratch buffers.
 pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> bool needs { fletch_2d.Draw, fletch_3d.Draw3D } {
     let loaded: Option<fletch_3d.AnimatedModel3D> = try {
@@ -1021,11 +1101,15 @@ pub fn AssetBank.register_animated_glb(mut bank: AssetBank, key: str, bytes: [u8
             upgraded_ext = fletch_3d.Material3DExt.clearcoat(0.98f32, 0.02f32)
         }
         let init_mw = sanitize_initial_morph_weights(key, anim.parts[i].morph_weights)
+        let mt_list = anim.parts[i].morph_targets.clone()
+        if key == "mango" && mt_list.len() > 2u64 {
+            refine_mango_smile_morph_target(base_m, mut mt_list)
+        }
         rparts.push(SkinnedPartRuntime {
             gpu_mesh: gid,
             base_mesh: move base_m,
             skin: move sk_w,
-            morph_targets: anim.parts[i].morph_targets.clone(),
+            morph_targets: move mt_list,
             morph_weights: move init_mw,
             material: sp_mat,
             pbr_maps: anim.parts[i].pbr_maps,

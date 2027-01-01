@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildStudioCarryOverHref, parseBloodLaunchParams } from '../src/web-blood/urlParams';
+import { googleAnalyticsPlugin, shouldSuppressAnalyticsConsent } from '../vite.config';
 
 const REPO_ROOT = path.resolve(import.meta.dir, '..');
 
@@ -92,5 +93,31 @@ describe('Wave 17 Blood Web URL params & PWA/isolation invariants', () => {
     expect(bloodMainTs).toContain('getAssetRoot()');
     expect(studioShellTs).toContain('getAssetRoot()');
     expect(studioShellTs).not.toContain("'../../'");
+  });
+
+  test('suppresses analytics consent banner on webdriver, shot, and clean routes only', () => {
+    expect(shouldSuppressAnalyticsConsent('', '', false)).toBe(false);
+    expect(shouldSuppressAnalyticsConsent('?stage=1-1', '', false)).toBe(false);
+    expect(shouldSuppressAnalyticsConsent('?clean=0', '', false)).toBe(false);
+
+    expect(shouldSuppressAnalyticsConsent('', '', true)).toBe(true);
+    expect(shouldSuppressAnalyticsConsent('?shot=spawn', '', false)).toBe(true);
+    expect(shouldSuppressAnalyticsConsent('?shot', '', false)).toBe(true);
+    expect(shouldSuppressAnalyticsConsent('', '#shot=1', false)).toBe(true);
+    expect(shouldSuppressAnalyticsConsent('', '#?shot=goal', false)).toBe(true);
+    expect(shouldSuppressAnalyticsConsent('?clean=1', '', false)).toBe(true);
+    expect(shouldSuppressAnalyticsConsent('', '#clean=1', false)).toBe(true);
+
+    const plugin = googleAnalyticsPlugin('G-TEST123456');
+    const transform = plugin.transformIndexHtml as (html: string) => string;
+    const out = transform('<!doctype html><html><head></head><body></body></html>');
+    expect(out).toContain('id="analytics-consent"');
+    expect(out).toContain('navigator.webdriver');
+    expect(out).toContain("q.has('shot')");
+    expect(out).toContain("h.has('shot')");
+    expect(out).toContain("q.get('clean') === '1'");
+    expect(out).toContain("h.get('clean') === '1'");
+    expect(out).toContain("gtag('consent', 'default'");
+    expect(out).not.toContain("location.search.includes('shot=')");
   });
 });

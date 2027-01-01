@@ -76,6 +76,16 @@ priv fn draw_prop_groups_culled_filtered(
     }
 }
 
+pub fn prop_casts_directional_shadow(model_key: str) -> bool {
+    model_key != "fg_fern_frond"
+        && model_key != "pebble"
+        && model_key != "grass_tuft"
+        && model_key != "flower_cluster"
+        && model_key != "mushroom_red"
+        && model_key != "mushroom_tan"
+        && model_key != "daisy"
+}
+
 priv fn draw_prop_groups_shadow_culled(
     groups: [PropInstanceGroup],
     bank: view AssetBank,
@@ -89,7 +99,7 @@ priv fn draw_prop_groups_shadow_culled(
     let hi = cam_x + half_span
     for gi in 0..groups.len() {
         let g: view PropInstanceGroup = groups[gi]
-        if g.model_key == "fg_fern_frond" || g.model_key == "pebble" { continue }
+        if !prop_casts_directional_shadow(g.model_key) { continue }
         if handles.prop_model_idx(bank, g.model_key) is .Some(mid) {
             vis.clear()
             for ii in 0..g.instances.len() {
