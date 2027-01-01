@@ -376,7 +376,7 @@ export function importPackFromJson(raw: string): CoursePack {
   if (typeof raw !== 'string' || !raw.trim()) {
     throw new Error('Course pack JSON input is empty.');
   }
-  if (raw.length > MAX_PACK_INFLATED_BYTES) {
+  if (new TextEncoder().encode(raw).byteLength > MAX_PACK_INFLATED_BYTES) {
     throw new Error(`Course pack JSON exceeds maximum allowed size (${MAX_PACK_INFLATED_BYTES} bytes).`);
   }
   let parsed: unknown;

@@ -52,6 +52,7 @@ import type { GameSettings, LevelData, LightingPreset, LightingSelection, StageR
 import { CAMPAIGN_WORLDS, findCampaignStage, resolveCampaignBootStage } from '../level/worlds';
 import {
   STEAM_ACHIEVEMENTS,
+  mergeSteamProgressIntoCloudEnvelope,
   recordCoinCollected,
   recordEnemyStomped,
   recordKeyCollected,
@@ -59,6 +60,7 @@ import {
   recordStageClear,
   recordWonderCoinCollected,
   recordWonderSeedCollected,
+  syncSteamProgressFromCloudEnvelope,
   updateGameRichPresence,
 } from '../platform/steamProgress';
 import { shouldRegisterServiceWorker } from '../platform/bridge';
@@ -1113,14 +1115,14 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const disableOverlay = opts.disableWasmUiOverlay ?? true;
     e.mango_web_set_ui_overlay(handle, disableOverlay ? 0 : 1);
 
-    // Hydrate CloudSave v2 from localStorage if present
+    // Hydrate CloudSave v2 from localStorage and sync dual progress stores bidirectionally
     try {
       const savedCloud = localStorage.getItem(CLOUD_KEY);
-      if (savedCloud) {
-        withTempBytes(e, encoder.encode(savedCloud), (p, n) => {
-          e.mango_web_load_cloud_save(handle, p, n);
-        });
-      }
+      if (savedCloud) syncSteamProgressFromCloudEnvelope(savedCloud);
+      const mergedCloud = mergeSteamProgressIntoCloudEnvelope(savedCloud);
+      withTempBytes(e, encoder.encode(mergedCloud), (p, n) => {
+        e.mango_web_load_cloud_save(handle, p, n);
+      });
     } catch {
       // Ignore storage errors in restricted contexts
     }
@@ -3337,7 +3339,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             const payload = takeIoBytes((p, cap) => e.mango_web_take_cloud_save(handle, p, cap));
             if (payload) {
               try {
-                localStorage.setItem(CLOUD_KEY, decoder.decode(payload));
+                const cloudJson = decoder.decode(payload);
+                localStorage.setItem(CLOUD_KEY, cloudJson);
+                syncSteamProgressFromCloudEnvelope(cloudJson);
               } catch {
                 // Ignore storage quota errors
               }

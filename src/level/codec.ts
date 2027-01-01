@@ -1455,7 +1455,7 @@ export function importLevelFromJson(raw: string): LevelData {
   if (typeof raw !== 'string' || !raw.trim()) {
     throw new Error('Level JSON input is empty.');
   }
-  if (raw.length > MAX_LEVEL_INFLATED_BYTES) {
+  if (new TextEncoder().encode(raw).byteLength > MAX_LEVEL_INFLATED_BYTES) {
     throw new Error(`Level JSON exceeds maximum allowed size (${MAX_LEVEL_INFLATED_BYTES} bytes).`);
   }
   let parsed: unknown;
@@ -1679,22 +1679,22 @@ export function saveStageToLibrary(level: LevelData, opts: SaveStageOptions = {}
   const existingIdx = entries.findIndex((e) => e.id === targetId);
   const existing = existingIdx >= 0 ? entries[existingIdx] : null;
 
+  if (
+    !normLevel.creatorSeal &&
+    existing?.level.creatorSeal &&
+    getCreatorKeyForSeal(existing.level.creatorSeal)
+  ) {
+    normLevel = normalizeLevelData({
+      ...normLevel,
+      creatorSeal: existing.level.creatorSeal,
+      ...(normLevel.creatorName
+        ? {}
+        : existing.level.creatorName
+          ? { creatorName: existing.level.creatorName }
+          : {}),
+    });
+  }
   if (opts.sealCreator === true) {
-    if (
-      !normLevel.creatorSeal &&
-      existing?.level.creatorSeal &&
-      getCreatorKeyForSeal(existing.level.creatorSeal)
-    ) {
-      normLevel = normalizeLevelData({
-        ...normLevel,
-        creatorSeal: existing.level.creatorSeal,
-        ...(normLevel.creatorName
-          ? {}
-          : existing.level.creatorName
-            ? { creatorName: existing.level.creatorName }
-            : {}),
-      });
-    }
     normLevel = normalizeLevelData(ensureLevelCreatorSeal(normLevel).level);
   }
 

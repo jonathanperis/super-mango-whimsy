@@ -942,7 +942,7 @@ pub fn StudioDoc.add_entity(mut d: StudioDoc, kind: StudioEntityKind, x_px: f32,
         .PlatformPillar => 2u32,
         .FloatPlatform => 3u32,
         .Bridge => 6u32,
-        .FloorGap => 4u32,
+        .FloorGap => 1u32,
         .SpikeRow => 3u32,
         .SpikePlatform => 3u32,
         .Rail => 4u32,
@@ -993,10 +993,15 @@ pub fn StudioDoc.add_entity(mut d: StudioDoc, kind: StudioEntityKind, x_px: f32,
 pub fn StudioDoc.duplicate_selected(mut d: StudioDoc) -> Option<u32> {
     let .Some(si) = d.selected_idx() else { return .None }
     let src = d.entities[si]
+    if src.kind == .PlayerStart || src.kind == .WonderFlower || src.kind == .WonderSeed || src.kind == .GoalStar {
+        return .None
+    }
     let id = d.next_entity_id
     d.next_entity_id = d.next_entity_id + 1u32
     let max_x = std.f32.max(64.0f32, d.screen_count.to_f32() * mango_core.GAME_W.to_f32() - 32.0f32)
     let nx = std.f32.clamp(snap_coord(src.x_px + 32.0f32, d.grid_snap), 0.0f32, max_x)
+    let actual_dx = nx - src.x_px
+    let is_trk = src.kind == .TrackRail
     d.entities.push(StudioEntity {
         id,
         kind: src.kind,
@@ -1007,8 +1012,8 @@ pub fn StudioDoc.duplicate_selected(mut d: StudioDoc) -> Option<u32> {
         is_pillar: src.is_pillar,
         variant_flag: src.variant_flag,
         is_crumble: src.is_crumble,
-        patrol_x0: if src.has_patrol { src.patrol_x0 + 32.0f32 } else { 0.0f32 },
-        patrol_x1: if src.has_patrol { src.patrol_x1 + 32.0f32 } else { 0.0f32 },
+        patrol_x0: if src.has_patrol { std.f32.clamp(src.patrol_x0 + actual_dx, 0.0f32, max_x) } else { 0.0f32 },
+        patrol_x1: if src.has_patrol { std.f32.clamp(src.patrol_x1 + actual_dx, 0.0f32, max_x) } else { 0.0f32 },
         has_patrol: src.has_patrol,
         speed: src.speed,
         has_speed: src.has_speed,
@@ -1035,8 +1040,8 @@ pub fn StudioDoc.duplicate_selected(mut d: StudioDoc) -> Option<u32> {
         has_channel: src.has_channel,
         track_offset: src.track_offset,
         has_track_offset: src.has_track_offset,
-        stash_id: src.stash_id,
-        has_stash_id: src.has_stash_id,
+        stash_id: 0u32,
+        has_stash_id: false,
         reward_score: src.reward_score,
         has_reward_score: src.has_reward_score,
         frame_index: src.frame_index,
@@ -1048,8 +1053,8 @@ pub fn StudioDoc.duplicate_selected(mut d: StudioDoc) -> Option<u32> {
         track_mode: src.track_mode,
         track_active_default: src.track_active_default,
         has_track_active_default: src.has_track_active_default,
-        wonder_coin_id: src.wonder_coin_id,
-        has_wonder_coin_id: src.has_wonder_coin_id,
+        wonder_coin_id: 0u32,
+        has_wonder_coin_id: false,
     })
     if d.get_entity_meta_idx(src.id) is .Some(mi) {
         let m = d.entity_meta[mi]
@@ -1062,6 +1067,9 @@ pub fn StudioDoc.duplicate_selected(mut d: StudioDoc) -> Option<u32> {
             sensor_lighting: m.sensor_lighting.clone(),
             track_nodes_json: m.track_nodes_json.clone(),
         })
+        if is_trk {
+            d.translate_track_nodes(id, actual_dx, 0.0f32)
+        }
     }
     d.selected_entity_id = id
     d.creator_verified = false
@@ -1241,9 +1249,14 @@ pub fn StudioDoc.duplicate_entities_by_ids(mut d: StudioDoc, ids: view Vec<u32>)
     for i in 0..orig_len {
         let src = d.entities[i]
         if !id_in_list(ids, src.id) { continue }
+        if src.kind == .PlayerStart || src.kind == .WonderFlower || src.kind == .WonderSeed || src.kind == .GoalStar {
+            continue
+        }
         let id = d.next_entity_id
         d.next_entity_id = d.next_entity_id + 1u32
         let nx = std.f32.clamp(snap_coord(src.x_px + 32.0f32, d.grid_snap), 0.0f32, max_x)
+        let actual_dx = nx - src.x_px
+        let is_trk = src.kind == .TrackRail
         d.entities.push(StudioEntity {
             id,
             kind: src.kind,
@@ -1254,8 +1267,8 @@ pub fn StudioDoc.duplicate_entities_by_ids(mut d: StudioDoc, ids: view Vec<u32>)
             is_pillar: src.is_pillar,
             variant_flag: src.variant_flag,
             is_crumble: src.is_crumble,
-            patrol_x0: if src.has_patrol { src.patrol_x0 + 32.0f32 } else { 0.0f32 },
-            patrol_x1: if src.has_patrol { src.patrol_x1 + 32.0f32 } else { 0.0f32 },
+            patrol_x0: if src.has_patrol { std.f32.clamp(src.patrol_x0 + actual_dx, 0.0f32, max_x) } else { 0.0f32 },
+            patrol_x1: if src.has_patrol { std.f32.clamp(src.patrol_x1 + actual_dx, 0.0f32, max_x) } else { 0.0f32 },
             has_patrol: src.has_patrol,
             speed: src.speed,
             has_speed: src.has_speed,
@@ -1282,8 +1295,8 @@ pub fn StudioDoc.duplicate_entities_by_ids(mut d: StudioDoc, ids: view Vec<u32>)
             has_channel: src.has_channel,
             track_offset: src.track_offset,
             has_track_offset: src.has_track_offset,
-            stash_id: src.stash_id,
-            has_stash_id: src.has_stash_id,
+            stash_id: 0u32,
+            has_stash_id: false,
             reward_score: src.reward_score,
             has_reward_score: src.has_reward_score,
             frame_index: src.frame_index,
@@ -1295,8 +1308,8 @@ pub fn StudioDoc.duplicate_entities_by_ids(mut d: StudioDoc, ids: view Vec<u32>)
             track_mode: src.track_mode,
             track_active_default: src.track_active_default,
             has_track_active_default: src.has_track_active_default,
-            wonder_coin_id: src.wonder_coin_id,
-            has_wonder_coin_id: src.has_wonder_coin_id,
+            wonder_coin_id: 0u32,
+            has_wonder_coin_id: false,
         })
         if d.get_entity_meta_idx(src.id) is .Some(mi) {
             let m = d.entity_meta[mi]
@@ -1309,6 +1322,9 @@ pub fn StudioDoc.duplicate_entities_by_ids(mut d: StudioDoc, ids: view Vec<u32>)
                 sensor_lighting: m.sensor_lighting.clone(),
                 track_nodes_json: m.track_nodes_json.clone(),
             })
+            if is_trk {
+                d.translate_track_nodes(id, actual_dx, 0.0f32)
+            }
         }
         created.push(id)
     }
@@ -1846,7 +1862,7 @@ priv fn emit_meta_fields(mut out: str, d: view StudioDoc, eid: u32, include_mate
 
 priv fn is_studio_owned_key(k: str) -> bool {
     k == "id" || k == "name" || k == "description" || k == "biome" || k == "defaultLighting" ||
-    k == "screen_count" || k == "par_time" || k == "difficulty" || k == "creatorSeal" ||
+    k == "screen_count" || k == "par_time" || k == "difficulty" || k == "creatorSeal" || k == "accentColor" ||
     k == "player_start_x" || k == "player_start_y" ||
     k == "floor_gaps" || k == "platforms" || k == "bridges" || k == "float_platforms" ||
     k == "ladders" || k == "vines" || k == "ropes" || k == "rails" ||
@@ -1986,7 +2002,7 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
     let entity_meta: Vec<StudioEntityMeta> = []
     let nid = 1u32
     for i in 0..vis.floor_gaps_px.len() {
-        ents.push(StudioEntity { id: nid, kind: .FloorGap, x_px: vis.floor_gaps_px[i], y_px: 252.0f32, tile_w: 4u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
+        ents.push(StudioEntity { id: nid, kind: .FloorGap, x_px: vis.floor_gaps_px[i], y_px: 252.0f32, tile_w: 1u32, tile_h: 1u32, is_pillar: false }); nid = nid + 1u32
     }
     if lvl.get("platforms") is .Some(pls) {
         for i in 0..pls.len() {
@@ -2648,11 +2664,15 @@ pub fn StudioDoc.from_doc_node(lvl: view std.json.DocNode) -> StudioDoc {
         }
     }
 
+    let accent_color = match mango_render.parse_hex_rgba(studio_doc_str(lvl, "accentColor", "")) {
+        .Some(c) => c,
+        .None => fletch_core.Rgba.rgb(255u8, 206u8, 72u8),
+    }
     let doc = StudioDoc {
         id, name, description: desc, biome: vis.biome, lighting: vis.lighting,
         screen_count: vis.screen_count, par_time_sec: par, difficulty: diff,
         player_start_x: sx, player_start_y: sy,
-        accent_color: fletch_core.Rgba.rgb(255u8, 206u8, 72u8),
+        accent_color,
         entities: ents, entity_meta, wires, next_entity_id: nid,
         selected_entity_id: if nid > 1u32 { 1u32 } else { 0u32 },
         creator_verified: false, clear_check_digest: "", clear_check_verified_digest: "", creator_seal: seal, clear_condition: clear_cond,
@@ -2773,6 +2793,22 @@ priv fn push_bird_array(mut out: str, key: str, d: view StudioDoc, is_fast: bool
         }
     }
     out.push("]")
+}
+
+priv fn format_hex_nibble(n: u8) -> u8 {
+    if n < 10u8 { '0' + n } else { 'A' + (n - 10u8) }
+}
+
+priv fn format_accent_hex(r: u8, g: u8, b: u8) -> str {
+    let buf: Vec<u8> = Vec.with_capacity_u8(7u64)
+    buf.push('#')
+    buf.push(format_hex_nibble((r >> 4u8) & 0xFu8))
+    buf.push(format_hex_nibble(r & 0xFu8))
+    buf.push(format_hex_nibble((g >> 4u8) & 0xFu8))
+    buf.push(format_hex_nibble(g & 0xFu8))
+    buf.push(format_hex_nibble((b >> 4u8) & 0xFu8))
+    buf.push(format_hex_nibble(b & 0xFu8))
+    std.text.from_utf8_lossy(buf)
 }
 
 priv fn has_extra_json_key(d: view StudioDoc, key: str) -> bool {
@@ -3279,6 +3315,10 @@ pub fn StudioDoc.to_json_string(d: view StudioDoc) -> str {
     }
     if d.creator_seal.len() > 0u64 {
         out.push(",\"creatorSeal\":${mango_core.json_quote_str(d.creator_seal)}")
+    }
+    if d.accent_color.r != 255u8 || d.accent_color.g != 206u8 || d.accent_color.b != 72u8 {
+        let hex_c = format_accent_hex(d.accent_color.r, d.accent_color.g, d.accent_color.b)
+        out.push(",\"accentColor\":\"${hex_c}\"")
     }
     for i in 0..d.extra_json_fields.len() {
         let ek = d.extra_json_fields[i].0.clone()

@@ -837,6 +837,9 @@ export function findCampaignStage(key?: string | null): LevelData | null {
       return lvl;
     }
   }
+  if (norm === 'w1_p5') {
+    return WORLD_1_PHASES[4] ?? null;
+  }
   for (let i = 0; i < WORLD_1_PHASES.length; i++) {
     if (String(i + 1) === norm) {
       return WORLD_1_PHASES[i];

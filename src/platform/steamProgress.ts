@@ -463,6 +463,129 @@ export function getSteamProgressSnapshot(): Readonly<SteamProgressState> {
   };
 }
 
+export function exportSteamProgressToBloodJson(lastStageId = ''): string {
+  const s = loadState();
+  return JSON.stringify({
+    stages_cleared: s.stagesCleared,
+    stages_saved: s.stagesSaved,
+    workshop_published: s.workshopPublished,
+    coins_collected: s.coinsCollected,
+    wonder_coins_collected: s.wonderCoinsCollected,
+    enemies_stomped: s.enemiesStomped,
+    no_damage_clears: 0,
+    s_rank_clears: 0,
+    keys_collected: 0,
+    p_switches_triggered: 0,
+    packs_created: s.packsCreated,
+    last_stage: lastStageId,
+    unlocked_ids: s.unlockedIds,
+    cleared_official_ids: s.clearedOfficialStageIds,
+    cleared_worlds: s.clearedWorlds,
+  });
+}
+
+export function syncSteamProgressFromCloudEnvelope(rawCloudJson: string): boolean {
+  if (!rawCloudJson) return false;
+  try {
+    const env = JSON.parse(rawCloudJson) as Record<string, unknown>;
+    const rawProg = env?.smw_blood_progress_v1;
+    if (typeof rawProg !== 'string' || !rawProg) return false;
+    const p = JSON.parse(rawProg) as Record<string, unknown>;
+    if (!p || typeof p !== 'object') return false;
+    const s = loadState();
+    let changed = false;
+    const maxField = (k: keyof SteamProgressState, raw: unknown) => {
+      if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+        const v = Math.floor(raw);
+        if (v > (s[k] as number)) {
+          (s[k] as number) = v;
+          changed = true;
+        }
+      }
+    };
+    maxField('stagesCleared', p.stages_cleared);
+    maxField('stagesSaved', p.stages_saved);
+    maxField('workshopPublished', p.workshop_published);
+    maxField('coinsCollected', p.coins_collected);
+    maxField('wonderCoinsCollected', p.wonder_coins_collected);
+    maxField('enemiesStomped', p.enemies_stomped);
+    maxField('packsCreated', p.packs_created);
+    if (Array.isArray(p.unlocked_ids)) {
+      for (const id of p.unlocked_ids) {
+        if (typeof id === 'string' && ACHIEVEMENT_ID_SET.has(id) && !s.unlockedIds.includes(id)) {
+          s.unlockedIds.push(id);
+          changed = true;
+        }
+      }
+    }
+    if (Array.isArray(p.cleared_official_ids)) {
+      for (const id of p.cleared_official_ids) {
+        if (typeof id === 'string' && id && !s.clearedOfficialStageIds.includes(id)) {
+          s.clearedOfficialStageIds.push(id);
+          changed = true;
+        }
+      }
+    }
+    if (Array.isArray(p.cleared_worlds)) {
+      for (const w of p.cleared_worlds) {
+        if (typeof w === 'number' && Number.isFinite(w) && w >= 1 && w <= 7) {
+          const wi = Math.floor(w);
+          if (!s.clearedWorlds.includes(wi)) {
+            s.clearedWorlds.push(wi);
+            changed = true;
+          }
+        }
+      }
+    }
+    if (changed) persistState(s);
+    return changed;
+  } catch {
+    return false;
+  }
+}
+
+export function mergeSteamProgressIntoCloudEnvelope(rawCloudJson: string | null): string {
+  const bloodProgJson = exportSteamProgressToBloodJson();
+  if (!rawCloudJson) {
+    const now = Date.now();
+    return JSON.stringify({
+      _meta: { version: 2, updatedAt: now, keys: { smw_blood_progress_v1: now } },
+      smw_blood_progress_v1: bloodProgJson,
+    });
+  }
+  try {
+    const env = JSON.parse(rawCloudJson) as Record<string, unknown>;
+    if (!env || typeof env !== 'object' || Array.isArray(env)) return rawCloudJson;
+    if (typeof env.smw_blood_progress_v1 === 'string' && env.smw_blood_progress_v1) {
+      syncSteamProgressFromCloudEnvelope(rawCloudJson);
+      const bp = JSON.parse(env.smw_blood_progress_v1) as Record<string, unknown>;
+      const sp = JSON.parse(exportSteamProgressToBloodJson(typeof bp.last_stage === 'string' ? bp.last_stage : '')) as Record<string, unknown>;
+      const merged = { ...bp };
+      for (const key of ['stages_cleared', 'stages_saved', 'workshop_published', 'coins_collected', 'wonder_coins_collected', 'enemies_stomped', 'packs_created']) {
+        const bv = typeof bp[key] === 'number' && Number.isFinite(bp[key] as number) ? (bp[key] as number) : 0;
+        const sv = typeof sp[key] === 'number' && Number.isFinite(sp[key] as number) ? (sp[key] as number) : 0;
+        merged[key] = Math.max(bv, sv);
+      }
+      merged.unlocked_ids = Array.from(new Set([...(Array.isArray(bp.unlocked_ids) ? bp.unlocked_ids : []), ...(Array.isArray(sp.unlocked_ids) ? sp.unlocked_ids : [])]));
+      merged.cleared_official_ids = Array.from(new Set([...(Array.isArray(bp.cleared_official_ids) ? bp.cleared_official_ids : []), ...(Array.isArray(sp.cleared_official_ids) ? sp.cleared_official_ids : [])]));
+      merged.cleared_worlds = Array.from(new Set([...(Array.isArray(bp.cleared_worlds) ? bp.cleared_worlds : []), ...(Array.isArray(sp.cleared_worlds) ? sp.cleared_worlds : [])]));
+      env.smw_blood_progress_v1 = JSON.stringify(merged);
+      return JSON.stringify(env);
+    }
+    const now = Date.now();
+    const meta = env._meta && typeof env._meta === 'object' ? (env._meta as Record<string, unknown>) : { version: 2, updatedAt: now, keys: {} };
+    const keys = meta.keys && typeof meta.keys === 'object' ? (meta.keys as Record<string, unknown>) : {};
+    keys.smw_blood_progress_v1 = now;
+    meta.keys = keys;
+    meta.updatedAt = Math.max(typeof meta.updatedAt === 'number' ? meta.updatedAt : 0, now);
+    env._meta = meta;
+    env.smw_blood_progress_v1 = bloodProgJson;
+    return JSON.stringify(env);
+  } catch {
+    return rawCloudJson;
+  }
+}
+
 export function resetSteamProgressForTest(): void {
   if (coinFlushTimer !== null) {
     clearTimeout(coinFlushTimer);

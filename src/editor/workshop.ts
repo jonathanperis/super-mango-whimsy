@@ -28,8 +28,19 @@ export function buildWorkshopTags(
   return Array.from(new Set(tags));
 }
 
+const MAX_WORKSHOP_JSON_BYTES = 4 * 1024 * 1024;
+
 export function parseWorkshopContent(rawJson: string): ParsedWorkshopContent {
-  const parsed = JSON.parse(String(rawJson || ''));
+  const src = String(rawJson || '');
+  if (new TextEncoder().encode(src).byteLength > MAX_WORKSHOP_JSON_BYTES) {
+    throw new Error(`Workshop JSON exceeds maximum allowed size (${MAX_WORKSHOP_JSON_BYTES} bytes).`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(src);
+  } catch (err) {
+    throw new Error(`Invalid Workshop JSON: ${err instanceof Error ? err.message : 'parse error'}`);
+  }
   if (parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>).stages)) {
     return { kind: 'pack', pack: normalizeCoursePack(parsed) };
   }

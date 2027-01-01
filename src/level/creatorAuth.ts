@@ -218,8 +218,8 @@ export function isValidCreatorSeal(seal?: string): boolean {
  */
 export function registerCreatorKey(editKey: string): string {
   const cleanKey = typeof editKey === 'string' ? editKey.trim() : '';
-  if (!cleanKey) {
-    throw new Error('Creator editKey must be a non-empty string.');
+  if (cleanKey.length < 8) {
+    throw new Error('Creator editKey must be at least 8 characters long.');
   }
   const seal = computeCreatorSeal(cleanKey);
   const vault = readVault();

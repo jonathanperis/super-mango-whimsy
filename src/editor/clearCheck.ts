@@ -235,7 +235,22 @@ export function computeClearCheckDigest(level: LevelData): string {
     par_time: level.par_time ?? 60,
     initial_hearts: level.initial_hearts ?? 3,
     initial_lives: level.initial_lives ?? 3,
-    physics: level.physics ?? null,
+    physics: (() => {
+      const p = level.physics && typeof level.physics === 'object' ? (level.physics as Record<string, unknown>) : null;
+      return {
+        air_accel_run: p && p.air_accel_run !== undefined ? p.air_accel_run : -1,
+        air_accel_walk: p && p.air_accel_walk !== undefined ? p.air_accel_walk : -1,
+        air_friction: p && p.air_friction !== undefined ? p.air_friction : -1,
+        cam_lookahead_max: p && p.cam_lookahead_max !== undefined ? p.cam_lookahead_max : -1,
+        cam_lookahead_vx_factor: p && p.cam_lookahead_vx_factor !== undefined ? p.cam_lookahead_vx_factor : -1,
+        ground_counter_accel: p && p.ground_counter_accel !== undefined ? p.ground_counter_accel : -1,
+        ground_friction: p && p.ground_friction !== undefined ? p.ground_friction : -1,
+        run_ground_accel: p && p.run_ground_accel !== undefined ? p.run_ground_accel : -1,
+        run_max_speed: p && p.run_max_speed !== undefined ? p.run_max_speed : -1,
+        walk_ground_accel: p && p.walk_ground_accel !== undefined ? p.walk_ground_accel : -1,
+        walk_max_speed: p && p.walk_max_speed !== undefined ? p.walk_max_speed : -1,
+      };
+    })(),
   };
   return fnv1aPairHex(canonicalSerialize(gameplaySlice));
 }

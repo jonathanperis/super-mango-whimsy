@@ -465,7 +465,7 @@ pub fn draw_extra_studio_modals(
                     sy = sy + 44
                 }
             }
-            if fletch_ui.ui_button(mut ui, 1099u32, fletch_core.Rect { x: mb.x + mw - 116, y: mb.y + mh - 44, w: 100, h: 30 }, "Close") {
+            if fletch_ui.ui_button(mut ui, 1999u32, fletch_core.Rect { x: mb.x + mw - 116, y: mb.y + mh - 44, w: 100, h: 30 }, "Close") {
                 st.modal = .None
             }
             fletch_ui.ui_end_modal(mut ui)
