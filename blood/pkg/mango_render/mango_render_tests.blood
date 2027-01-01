@@ -3642,3 +3642,51 @@ test "wave43c_tier_a_backdrop_bounds_whimsy_sparkles_and_shader_targets" {
     assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
 }
 
+test "wave45a_shader_guards_and_5_target_codegen" {
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
+
+    let sm = fletch_2d.ShaderSlotMap.new()
+    let load_ok = try {
+        let srcs: [str; 4] = [
+            SMW_GOD_RAYS_2D_WGSL,
+            SMW_DOF_2D_WGSL,
+            SMW_OUTPUT_GRADE_2D_WGSL,
+            SMW_FXAA_CAS_2D_WGSL,
+        ]
+        for i in 0..4u64 {
+            let sid = sm.load_wgsl("wave45a_2d_${i}", srcs[i])?
+            assert !sid.is_none()
+            let wgsl = sm.emit_wgsl_2d_source(sid)?
+            let msl = sm.emit_msl_source(sid)?
+            let g450 = sm.emit_glsl450_source(sid)?
+            let g300 = sm.emit_glsl_es300_source(sid)?
+            let hlsl = sm.emit_hlsl50_source(sid)?
+            assert wgsl.len() > 0u64 && msl.len() > 0u64 && g450.len() > 0u64 && g300.len() > 0u64 && hlsl.len() > 0u64
+        }
+        true
+    } catch {
+        fletch_2d.ShaderError.CompileFailed { message } => {
+            let _ = message
+            false
+        },
+        fletch_2d.ShaderError.InvalidShader => false,
+        fletch_2d.ShaderError.RenderFailed { message } => {
+            let _ = message
+            false
+        },
+    }
+    assert load_ok
+
+    assert SMW_BACKDROP_CLAY_WGSL.contains("if (wpos.z > -6.2)")
+    assert SMW_BACKDROP_CLAY_WGSL.contains("if (params.backdrop_mode <= 0.5)")
+    assert !SMW_BACKDROP_CLAY_WGSL.contains("select(vec3f(0.0), base * eval_extra_lights")
+    assert SMW_GRASS_SHELLS_WGSL.contains("if (alpha <= 0.008)")
+    assert SMW_WATER_WGSL.contains("if (v_water_mask > 0.001)")
+    assert SMW_WATER_WGSL.contains("if (is_front > 0.005)")
+    assert SMW_SKY_DOME_WGSL.contains("if (eff_aurora > 0.01 && h > -0.19)")
+    assert SMW_SKY_DOME_WGSL.contains("if (rnd1 > 0.76)")
+    assert SMW_DOF_2D_WGSL.contains("let ca = cos(ang0)")
+    assert !SMW_DOF_2D_WGSL.contains("gstep * 15.0")
+}
+

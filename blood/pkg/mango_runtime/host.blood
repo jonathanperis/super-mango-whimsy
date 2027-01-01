@@ -444,6 +444,12 @@ priv fn apply_native_graphics_options(
         cfg.enable_mist = true
         cfg.enable_fxaa = true
         cfg.enable_cas = false
+    } else if quality == 2u32 {
+        cfg.shadow_map_size = 1024u32
+        cfg.enable_god_rays = true
+        cfg.enable_mist = true
+        cfg.enable_fxaa = true
+        cfg.enable_cas = true
     } else {
         cfg.shadow_map_size = 2048u32
         cfg.enable_god_rays = true

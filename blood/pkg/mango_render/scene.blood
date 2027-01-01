@@ -1274,35 +1274,6 @@ priv fn render_frame_core(
     let p_vy = if use_live { fw.char_state.vel.y.to_f64() } else { 0.0 }
     let p_spd = std.f64.hypot(p_vx, p_vy)
     r.interaction.stamp_player(mx3, my3, FLOOR_Z_CENTER.to_f64(), p_spd, p_vx, p_vy, step_fx.to_f64())
-    let need_upload = r.frame_count == 0u64 || r.interaction_force_upload || (r.interaction.dirty && (r.frame_count % 4u64 == 0u64))
-    if !r.interaction_tex.is_none() && need_upload {
-        let _ = fletch_2d.update_texture(r.interaction_tex, interaction_field_to_image(r.interaction))
-        r.interaction.dirty = false
-        r.interaction_force_upload = false
-        r.last_interaction_x = mx3
-        let interact_origin = math.Vec4.new(
-            r.interaction.min_x.to_f32(),
-            r.interaction.min_z.to_f32(),
-            mango_core.INTERACTION_SPAN_X.to_f32(),
-            mango_core.INTERACTION_SPAN_Z.to_f32(),
-        )
-        if !r.shaders.clay_strata.is_none() {
-            let _ = fletch_3d.set_shader_3d_vec4(r.shaders.clay_strata, "interact_origin", interact_origin)
-        }
-        if !r.shaders.turf_clay.is_none() {
-            let _ = fletch_3d.set_shader_3d_vec4(r.shaders.turf_clay, "interact_origin", interact_origin)
-        }
-        if !r.shaders.foliage_wind.is_none() {
-            let _ = fletch_3d.set_shader_3d_vec4(r.shaders.foliage_wind, "interact_origin", interact_origin)
-        }
-        if !r.shaders.grass_shells.is_none() {
-            let _ = fletch_3d.set_shader_3d_vec4(r.shaders.grass_shells, "interact_origin", interact_origin)
-        }
-        if !r.shaders.water.is_none() {
-            let _ = fletch_3d.set_shader_3d_vec4(r.shaders.water, "interact_origin", interact_origin)
-        }
-    }
-
     let (extra, extra_cnt) = build_extra_lights_for_focus(r.light_mgr, cam_x.to_f64())
     r.last_extra_light_count = extra_cnt
 
@@ -1611,7 +1582,37 @@ priv fn render_frame_core(
         fletch_2d.clear_background(fletch_core.BLACK)
     }
 
-    // Optional 2-cascade CSM + PCSS shadow pass (texel-snapped frustums prevent shimmer during scrolling!)
+    // Upload interaction field AFTER clear_background opens the frame so Metal uses its in-frame ring-buffer blit.
+    let need_upload = r.frame_count == 0u64 || r.interaction_force_upload || (r.interaction.dirty && (r.frame_count % 4u64 == 0u64))
+    if !r.interaction_tex.is_none() && need_upload {
+        let _ = fletch_2d.update_texture(r.interaction_tex, interaction_field_to_image(r.interaction))
+        r.interaction.dirty = false
+        r.interaction_force_upload = false
+        r.last_interaction_x = mx3
+        let interact_origin = math.Vec4.new(
+            r.interaction.min_x.to_f32(),
+            r.interaction.min_z.to_f32(),
+            mango_core.INTERACTION_SPAN_X.to_f32(),
+            mango_core.INTERACTION_SPAN_Z.to_f32(),
+        )
+        if !r.shaders.clay_strata.is_none() {
+            let _ = fletch_3d.set_shader_3d_vec4(r.shaders.clay_strata, "interact_origin", interact_origin)
+        }
+        if !r.shaders.turf_clay.is_none() {
+            let _ = fletch_3d.set_shader_3d_vec4(r.shaders.turf_clay, "interact_origin", interact_origin)
+        }
+        if !r.shaders.foliage_wind.is_none() {
+            let _ = fletch_3d.set_shader_3d_vec4(r.shaders.foliage_wind, "interact_origin", interact_origin)
+        }
+        if !r.shaders.grass_shells.is_none() {
+            let _ = fletch_3d.set_shader_3d_vec4(r.shaders.grass_shells, "interact_origin", interact_origin)
+        }
+        if !r.shaders.water.is_none() {
+            let _ = fletch_3d.set_shader_3d_vec4(r.shaders.water, "interact_origin", interact_origin)
+        }
+    }
+
+    // Optional 2-cascade CSM shadow pass (texel-snapped frustums prevent shimmer during scrolling; pcss_radius=0 uses fast PCF4/3x3!)
     if r.config.enable_csm {
         let csm = build_snapped_csm(
             r.palette.sun_dir,
@@ -1622,10 +1623,10 @@ priv fn render_frame_core(
             r.config.shadow_map_size,
             0.00105f32,
             0.94f32,
-            1.15f32,
+            0.0f32,
         )
-        let lo = cam_x - 10.5f32
-        let hi = cam_x + 10.5f32
+        let lo = cam_x - 8.5f32
+        let hi = cam_x + 8.5f32
         let skip_secondary_sh = r.config.shadow_map_size <= 768u32 || r.config.msaa_samples >= 4u32
         fletch_3d.begin_shadow_cascade_3d(0u32, csm)
         fletch_3d.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
@@ -1814,8 +1815,8 @@ priv fn render_frame_core(
             if r.scratch.insts_a.len() > 0u64 { draw_gpu_model_instanced_scratch(bank.models[bpid], r.scratch.insts_a, mut r.scratch.part_insts) }
         }
         if !skip_secondary_sh {
-            draw_prop_groups_shadow_culled(r.terrain.foreground_groups, bank, r.handles, mut r.scratch.insts_a, mut r.scratch.part_insts, cam_x, 10.5f32)
-            draw_prop_groups_culled(r.terrain.foliage_groups, bank, r.handles, mut r.scratch.insts_a, mut r.scratch.part_insts, cam_x, 10.5f32)
+            draw_prop_groups_shadow_culled(r.terrain.foreground_groups, bank, r.handles, mut r.scratch.insts_a, mut r.scratch.part_insts, cam_x, 8.5f32)
+            draw_prop_groups_culled(r.terrain.foliage_groups, bank, r.handles, mut r.scratch.insts_a, mut r.scratch.part_insts, cam_x, 8.5f32)
             if r.handles.m_wonder_bud is .Some(bid) {
                 r.scratch.insts_a.clear()
                 for bi_s in 0..r.stage.wonder_buds.len() {
