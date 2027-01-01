@@ -9,7 +9,6 @@ Package {
         Dep { name: "fletch_win", source: .Git { url: "https://github.com/jonathanperis/fletch.git", rev: "04d43ac0600a2a53f12dfa762565516bbbb5c891", path: "pkg/fletch_win" }, allow_ffi: true, allow_callbacks: ["fletch_win_audio_pull_cb"] },
         Dep { name: "mango_core" },
         Dep { name: "mango_render" },
-        Dep { name: "mango_studio" },
         Dep { name: "mango_runtime", caps: [.Fs, .Stdio, .Env, .Clock], allow_ffi: true },
         Dep { name: "mango_steam", allow_ffi: true },
         Dep { name: "math", source: .Blood },

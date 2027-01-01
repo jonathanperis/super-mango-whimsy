@@ -747,21 +747,6 @@ priv fn bk_whimsy_terrace_star_fit(wx: f32, plat_top: f32, p_seed: i32, is_large
     (star_y, sr_out, sr_in)
 }
 
-priv fn bk_whimsy_floor_span_seed(sx_rim: f32, gap_xs: [f32], gap_w: f32) -> i32 {
-    let cursor_px: f32 = -360.0f32
-    let span_seed: i32 = 101i32
-    for gi in 0..gap_xs.len() {
-        let gx = gap_xs[gi]
-        if gx > cursor_px + 4.0f32 {
-            let x1 = mango_core.wx(gx.to_f64()).to_f32()
-            if sx_rim <= x1 { return span_seed }
-            span_seed = span_seed + 17i32
-        }
-        cursor_px = gx + gap_w
-    }
-    span_seed
-}
-
 priv fn bk_whimsy_floor_span_bounds(sx_rim: f32, world_w3d: f32, gap_xs: [f32], gap_w: f32) -> (i32, f32, f32) {
     let cursor_px: f32 = -360.0f32
     let span_seed: i32 = 101i32

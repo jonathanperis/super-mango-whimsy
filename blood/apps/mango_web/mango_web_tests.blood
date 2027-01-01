@@ -243,7 +243,6 @@ test "Phase 1 mango_web_set_graphics_options toggles real renderer flags and per
     assert(!s1.renderer.config.enable_ssao && !s1.renderer.config.enable_dof && !s1.renderer.config.enable_bloom)
     assert(!s1.renderer.config.enable_god_rays && !s1.renderer.config.enable_mist && !s1.renderer.config.enable_fxaa && !s1.renderer.config.enable_cas)
     assert(s1.renderer.config.shadow_map_size == 512u32)
-    assert(s1.renderer.rt_depth_snap.is_none())
     let _ = std.hot.try_box_put(h, move s1)
 
     // high: god_rays + mist + fxaa on, cas off, shadow map 768; gtao off, dof on, bloom off
@@ -965,7 +964,6 @@ test "Wave 42c: defer_init flag skips initial 1-1 build and loads cleanly on sel
     let .Some(s0) = std.hot.try_box_take<MangoWebSession>(h) else { assert(false); return }
     assert(s0.renderer.env_map_tex.is_none())
     assert(s0.renderer.terrain.turf_mesh_gpu.is_none())
-    assert(s0.renderer.kit.opaque_gpu.is_none())
     assert(s0.renderer.kit.opaque_chunks.len() == 0u64)
     let _ = std.hot.try_box_put(h, move s0)
 

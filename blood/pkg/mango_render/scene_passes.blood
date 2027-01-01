@@ -317,7 +317,7 @@ priv fn draw_opaque_scene_contents(
     draw_stage_entities(mut r, mut bank, cam_x, pose, time_sec, wonder_mix, use_live, fw)
 
     // 3. Bespoke pre-merged biome architecture kits via SMW_BACKDROP_CLAY_WGSL (world triplanar UVs + env_fill + bounce!)
-    if r.kit.opaque_chunks.len() > 0u64 || !r.kit.opaque_gpu.is_none() {
+    if r.kit.opaque_chunks.len() > 0u64 {
         let kit_tex = r.handles.t_kit
         let tex_mix: f32 = if !kit_tex.is_none() { if r.stage.biome == .ObsidianKeep { 0.78f32 } else { 0.45f32 } } else { 0.0f32 }
         let is_lush_kit = r.stage.biome == .SunpetalMeadow || r.stage.biome == .CanopyGlade
@@ -337,16 +337,12 @@ priv fn draw_opaque_scene_contents(
             let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "backdrop_mode", 0.0f32)
             fletch_3d.begin_shader_mode_3d(r.shaders.backdrop_clay, time_sec)
         }
-        if r.kit.opaque_chunks.len() > 0u64 {
-            for ci in 0..r.kit.opaque_chunks.len() {
-                let ch = r.kit.opaque_chunks[ci]
-                let margin = 22.0f32 + std.f32.max(0.0f32, -ch.min_z) * 0.9f32
-                if ch.max_x >= cam_x - margin && ch.min_x <= cam_x + margin && !ch.gpu.is_none() {
-                    fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, kit_tex, fletch_core.WHITE)
-                }
+        for ci in 0..r.kit.opaque_chunks.len() {
+            let ch = r.kit.opaque_chunks[ci]
+            let margin = 22.0f32 + std.f32.max(0.0f32, -ch.min_z) * 0.9f32
+            if ch.max_x >= cam_x - margin && ch.min_x <= cam_x + margin && !ch.gpu.is_none() {
+                fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, kit_tex, fletch_core.WHITE)
             }
-        } else if !r.kit.opaque_gpu.is_none() {
-            fletch_3d.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, kit_tex, fletch_core.WHITE)
         }
         if use_backdrop_sh {
             fletch_3d.end_shader_mode_3d()
@@ -526,31 +522,6 @@ priv fn draw_opaque_scene_contents(
     // Backdrops gate point lights in SMW_BACKDROP_CLAY_WGSL so Fletch's frame-wide last_ext3d never clobbers foreground lights.
     let cloud_span = mango_core.world_width_3d(r.stage.screen_count).to_f32() + 14.0f32
     draw_backdrop_groups_culled_ex(mut r, r.terrain.backdrop_groups, bank, cam_x, 32.0f32, r.cloud_drift_phase, cloud_span, time_sec, wonder_mix)
-
-    // 6b. Foreground overhead parallax framing boughs (skipped on narrow portrait phones where HUD pills fill the top)
-    if vp_aspect >= 0.80f32 && !r.kit.fg_boughs_gpu.is_none() {
-        fletch_3d.set_material_3d(fletch_3d.Material3D {
-            albedo: fletch_core.WHITE,
-            metallic: 0.0f32,
-            roughness: 0.76f32,
-            specular: 0.12f32,
-            emissive: fletch_core.BLACK,
-            emissive_strength: 0.0f32,
-        })
-        reset_procedural_material_state()
-        let use_bough_bd = r.config.enable_hdr_postfx && !r.shaders.backdrop_clay.is_none()
-        if use_bough_bd {
-            let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "tex_mix", 0.0f32)
-            let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "wonder_mix", wonder_mix)
-            let _ = fletch_3d.set_shader_3d_f32(r.shaders.backdrop_clay, "backdrop_mode", 0.0f32)
-            fletch_3d.begin_shader_mode_3d(r.shaders.backdrop_clay, time_sec)
-        }
-        let sway_x = std.f32.sin(time_sec * 1.35f32) * 0.045f32
-        fletch_3d.draw_mesh_gpu(r.kit.fg_boughs_gpu, math.Mat4.from_translation(math.Vec3.new(sway_x, 0.0f32, 0.0f32)), fletch_core.TextureId.NONE, fletch_core.WHITE)
-        if use_bough_bd {
-            fletch_3d.end_shader_mode_3d()
-        }
-    }
 
     // 7. Custom SMW Sky Dome across all biomes & daytime frames (already compiled in ShaderBank — 0 extra programs)
     let use_sky_dome = !r.sky_dome_gpu.is_none() && !r.shaders.sky_dome.is_none() && r.config.enable_hdr_postfx

@@ -113,7 +113,6 @@ pub fn build_biome_kit_gpu_ex(stage: view StageVisualData, include_shared: bool)
     let em_warm = bk_empty()
     let em_cool = bk_empty()
     let aurora = bk_empty()
-    let fg_boughs = bk_empty()
     let extra_lights: Vec<mango_core.LocalLightInput> = []
     let pinwheel_hubs: Vec<math.Vec3> = []
     let orrery_hubs: Vec<math.Vec3> = []
@@ -224,8 +223,8 @@ pub fn build_biome_kit_gpu_ex(stage: view StageVisualData, include_shared: bool)
     }
 
     match stage.biome {
-        .SunpetalMeadow => bk_build_sunpetal_meadow(stage, mut op, mut em_warm, mut em_cool, mut aurora, mut fg_boughs, mut extra_lights, world_w3d, floor_top, front_z, gap_xs, gap_w),
-        .CanopyGlade => bk_build_canopy_glade(stage, mut op, mut em_warm, mut em_cool, mut aurora, mut fg_boughs, world_w3d, floor_top, front_z, gap_xs, gap_w),
+        .SunpetalMeadow => bk_build_sunpetal_meadow(stage, mut op, mut em_warm, mut em_cool, mut aurora, mut extra_lights, world_w3d, floor_top, front_z, gap_xs, gap_w),
+        .CanopyGlade => bk_build_canopy_glade(stage, mut op, mut em_warm, mut em_cool, mut aurora, world_w3d, floor_top, front_z, gap_xs, gap_w),
         .MagmaBasalt => bk_build_magma_basalt(stage, mut op, mut em_warm, mut em_cool, mut aurora, world_w3d, floor_top, gap_xs, gap_w),
         .CloudspireSkyway => bk_build_cloudspire_skyway(stage, mut op, mut em_warm, mut em_cool, mut aurora, mut pinwheel_hubs, world_w3d, floor_top, gap_xs, gap_w),
         .ObsidianKeep => bk_build_obsidian_keep(stage, mut op, mut em_warm, mut em_cool, mut aurora, mut extra_lights, world_w3d, floor_top),
@@ -238,7 +237,6 @@ pub fn build_biome_kit_gpu_ex(stage: view StageVisualData, include_shared: bool)
     let ec_verts = em_cool.vertices.len()
     let au_verts = aurora.vertices.len()
     let opaque_chunks: Vec<OpaqueChunkGpu> = build_opaque_chunks_gpu(op, 24.0f32)
-    let opaque_gpu = fletch_core.GpuMeshId.NONE
     let emissive_warm_gpu = if ew_verts > 0u64 { fletch_3d.load_mesh_gpu(em_warm) } else { fletch_core.GpuMeshId.NONE }
     let emissive_cool_gpu = if ec_verts > 0u64 { fletch_3d.load_mesh_gpu(em_cool) } else { fletch_core.GpuMeshId.NONE }
     let aurora_gpu = if au_verts > 0u64 { fletch_3d.load_mesh_gpu(aurora) } else { fletch_core.GpuMeshId.NONE }
@@ -270,13 +268,12 @@ pub fn build_biome_kit_gpu_ex(stage: view StageVisualData, include_shared: bool)
     } else {
         fletch_core.GpuMeshId.NONE
     }
-    let fg_boughs_gpu = if fg_boughs.vertices.len() > 0u64 { fletch_3d.load_mesh_gpu(fg_boughs) } else { fletch_core.GpuMeshId.NONE }
     let comet_seg_gpu = if include_shared { fletch_3d.load_mesh_gpu(build_comet_seg_mesh()) } else { fletch_core.GpuMeshId.NONE }
 
     BiomeKitGpu {
-        opaque_gpu, opaque_chunks, emissive_warm_gpu, emissive_cool_gpu, aurora_gpu, fire_flame_gpu, goal_halo_gpu, ambient_motes_gpu,
+        opaque_chunks, emissive_warm_gpu, emissive_cool_gpu, aurora_gpu, fire_flame_gpu, goal_halo_gpu, ambient_motes_gpu,
         wonder_ribbons_gpu, wonder_ribbon_aqua_gpu, wonder_sunburst_gpu, wonder_seed_halo_gpu, bloom_ring_gpu, shadow_ring_gpu, enemy_shadow_gpu, spring_coil_gpu, spring_cap_gpu, platform_tile_gpu,
-        pinwheel_rotor_gpu, wind_ribbon_gpu, orrery_rotor_gpu, bridge_rope_gpu, fg_boughs_gpu, comet_seg_gpu, pinwheel_hubs, orrery_hubs,
+        pinwheel_rotor_gpu, wind_ribbon_gpu, orrery_rotor_gpu, bridge_rope_gpu, comet_seg_gpu, pinwheel_hubs, orrery_hubs,
         opaque_verts: op_verts, emissive_verts: ew_verts + ec_verts, extra_lights,
     }
 }

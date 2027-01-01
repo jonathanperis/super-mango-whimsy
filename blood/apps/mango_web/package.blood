@@ -12,7 +12,6 @@ Package {
         Dep { name: "mango_render" },
         Dep { name: "mango_studio_core" },
         Dep { name: "math", source: .Blood },
-        Dep { name: "color", source: .Blood },
     ]
     ffi: Ffi { symbols: ["mango_web_*"] }
 }

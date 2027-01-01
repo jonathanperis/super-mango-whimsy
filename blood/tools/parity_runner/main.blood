@@ -1437,7 +1437,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             std.sys.Stdio.eprintln("[parity_runner] FAIL: ${total} mismatches")
             return 1u8
         }
-        out_line("[parity_runner] PASS headers=${n}/5 stages_35=36/36+pack physics_traces=18/18 fletch_world=36/36x60t creator_qr_pacing=OK biomes_systems=OK engine=${mango_core.ENGINE_VERSION}")
+        out_line("[parity_runner] PASS headers=${n}/5 stages_35=36/36+pack physics_traces=18/18 fletch_world=36/36x120t creator_qr_pacing=OK biomes_systems=OK engine=${mango_core.ENGINE_VERSION}")
         0u8
     } catch {
         std.sys.IoError { .. } => {

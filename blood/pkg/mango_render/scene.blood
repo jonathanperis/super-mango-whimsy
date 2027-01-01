@@ -82,14 +82,12 @@ pub struct DioramaRenderer {
     pub env_map_tex: fletch_core.TextureId
     pub wonder_env_map_tex: fletch_core.TextureId
     pub rt_scene: fletch_core.RenderTextureId
-    pub rt_depth_snap: fletch_core.RenderTextureId
     pub rt_post_a: fletch_core.RenderTextureId
     pub rt_post_b: fletch_core.RenderTextureId
     pub rt_post_srgb: fletch_core.RenderTextureId
     pub rt_post_extra: Vec<fletch_core.RenderTextureId>
     pub bloom: fletch_2d.DualKawaseBloomChain
     pub last_extra_light_count: u64
-    pub last_depth_copy_ok: bool
     pub last_interaction_x: f64
     pub last_time_sec: f32
     pub frame_count: u64
@@ -898,12 +896,6 @@ priv fn collect_flora_avoid_xs_px(stage: view StageVisualData) -> Vec<f32> {
     out
 }
 
-priv fn needs_depth_snap_rt(cfg: RenderPipelineConfig, gap_count: u64) -> bool {
-    let _ = cfg
-    let _ = gap_count
-    false
-}
-
 priv fn desired_bloom_mips(cfg: RenderPipelineConfig) -> u32 {
     if !cfg.enable_hdr_postfx || !cfg.enable_bloom { return 0u32 }
     if cfg.width < 480u32 { return 2u32 }
@@ -911,13 +903,6 @@ priv fn desired_bloom_mips(cfg: RenderPipelineConfig) -> u32 {
 }
 
 pub fn DioramaRenderer.sync_dynamic_rts(mut r: DioramaRenderer) needs { fletch_2d.Draw } {
-    let want_snap = needs_depth_snap_rt(r.config, r.terrain.gap_centers_x.len())
-    if want_snap && r.rt_depth_snap.is_none() {
-        r.rt_depth_snap = fletch_2d.load_render_texture_hdr(r.config.width, r.config.height, 1u32)
-    } else if !want_snap && !r.rt_depth_snap.is_none() {
-        let _ = fletch_2d.unload_render_texture(r.rt_depth_snap)
-        r.rt_depth_snap = fletch_core.RenderTextureId.NONE
-    }
     let want_mips = desired_bloom_mips(r.config)
     if r.bloom.mips.len().to_u32() != want_mips {
         r.bloom.unload()
@@ -1004,11 +989,6 @@ pub fn DioramaRenderer.create_ex(config: RenderPipelineConfig, move stage: Stage
     } else {
         fletch_core.RenderTextureId.NONE
     }
-    let rt_depth_snap = if needs_depth_snap_rt(config, terrain.gap_centers_x.len()) {
-        fletch_2d.load_render_texture_hdr(config.width, config.height, 1u32)
-    } else {
-        fletch_core.RenderTextureId.NONE
-    }
     let rt_post_a = if config.enable_hdr_postfx {
         fletch_2d.load_render_texture_hdr(config.width, config.height, 1u32)
     } else {
@@ -1059,14 +1039,12 @@ pub fn DioramaRenderer.create_ex(config: RenderPipelineConfig, move stage: Stage
         env_map_tex,
         wonder_env_map_tex,
         rt_scene,
-        rt_depth_snap,
         rt_post_a,
         rt_post_b,
         rt_post_srgb,
         rt_post_extra,
         bloom,
         last_extra_light_count: 0u64,
-        last_depth_copy_ok: false,
         last_interaction_x: -9999.0,
         last_time_sec: 0.0f32,
         frame_count: 0u64,
@@ -1666,16 +1644,12 @@ priv fn render_frame_core(
         fletch_3d.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
         fletch_3d.draw_mesh_gpu(r.terrain.cliff_mesh_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
         if !skip_secondary_sh && should_cast_opaque_kit_shadow(r.stage.biome) {
-            if r.kit.opaque_chunks.len() > 0u64 {
-                for ci in 0..r.kit.opaque_chunks.len() {
-                    let ch = r.kit.opaque_chunks[ci]
-                    let margin = 9.5f32
-                    if ch.max_x >= cam_x - margin && ch.min_x <= cam_x + margin && !ch.gpu.is_none() {
-                        fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
-                    }
+            for ci in 0..r.kit.opaque_chunks.len() {
+                let ch = r.kit.opaque_chunks[ci]
+                let margin = 9.5f32
+                if ch.max_x >= cam_x - margin && ch.min_x <= cam_x + margin && !ch.gpu.is_none() {
+                    fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
                 }
-            } else if !r.kit.opaque_gpu.is_none() {
-                fletch_3d.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
             }
         }
         let hero_mx_sh = mango_core.wx(mango_x_px).to_f32()
@@ -1914,7 +1888,6 @@ priv fn render_frame_core(
     }
 
     // 1. Unified Opaque + Translucent HDR scene pass (keeps Apple Silicon TBDR tile memory resident; zero depth-copy blit)
-    r.last_depth_copy_ok = false
     fletch_2d.begin_texture_mode(r.rt_scene)
     fletch_2d.clear_background(clear_col)
     draw_opaque_scene_contents(mut r, mut bank, cam, cam_x, rig, extra, sky_visual, sky_ibl, fog, pose, time_sec, wm, use_live, vp_aspect, fw)
@@ -2277,10 +2250,6 @@ pub fn DioramaRenderer.unload(mut r: DioramaRenderer) needs { fletch_2d.Draw, fl
         let _ = fletch_2d.unload_render_texture(r.rt_scene)
         r.rt_scene = fletch_core.RenderTextureId.NONE
     }
-    if !r.rt_depth_snap.is_none() {
-        let _ = fletch_2d.unload_render_texture(r.rt_depth_snap)
-        r.rt_depth_snap = fletch_core.RenderTextureId.NONE
-    }
     if !r.rt_post_a.is_none() {
         let _ = fletch_2d.unload_render_texture(r.rt_post_a)
         r.rt_post_a = fletch_core.RenderTextureId.NONE
@@ -2312,10 +2281,6 @@ pub fn DioramaRenderer.resize(mut r: DioramaRenderer, w: u32, h: u32) needs { fl
         let _ = fletch_2d.unload_render_texture(r.rt_scene)
         r.rt_scene = fletch_core.RenderTextureId.NONE
     }
-    if !r.rt_depth_snap.is_none() {
-        let _ = fletch_2d.unload_render_texture(r.rt_depth_snap)
-        r.rt_depth_snap = fletch_core.RenderTextureId.NONE
-    }
     if !r.rt_post_a.is_none() {
         let _ = fletch_2d.unload_render_texture(r.rt_post_a)
         r.rt_post_a = fletch_core.RenderTextureId.NONE
@@ -2337,11 +2302,6 @@ pub fn DioramaRenderer.resize(mut r: DioramaRenderer, w: u32, h: u32) needs { fl
     r.bloom.unload()
 
     r.rt_scene = fletch_2d.load_render_texture_hdr(w, h, r.config.msaa_samples)
-    r.rt_depth_snap = if needs_depth_snap_rt(r.config, r.terrain.gap_centers_x.len()) {
-        fletch_2d.load_render_texture_hdr(w, h, 1u32)
-    } else {
-        fletch_core.RenderTextureId.NONE
-    }
     r.rt_post_a = fletch_2d.load_render_texture_hdr(w, h, 1u32)
     r.rt_post_b = if needs_post_b_rt(r.config, r.shaders) {
         fletch_2d.load_render_texture_hdr(w, h, 1u32)

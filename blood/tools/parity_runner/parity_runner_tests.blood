@@ -34,3 +34,10 @@ test "M1A parity_runner Fixture #5 world_biomes_and_systems_parity" {
         assert fails.len() == 0u64
     }
 }
+
+test "wave49e_parity_runner_fletch_world_35_stages_120t" {
+    provide { std.sys.SystemFs } {
+        let fails = verify_fletch_world_35_stages()?
+        assert fails.len() == 0u64
+    }
+}
