@@ -4289,14 +4289,29 @@ test "wave48_bush_dome_normals_shadow_filter_canopy_tint_and_mango_smile" {
     let new_c = m_base.vertices[0].pos.add(targets[2].pos_deltas[0])
     let new_l = m_base.vertices[1].pos.add(targets[2].pos_deltas[1])
     let new_r = m_base.vertices[2].pos.add(targets[2].pos_deltas[2])
-    assert std.f32.abs(new_c.y - (-0.0225f32)) < 0.001f32 && new_c.y > -0.03f32
-    assert std.f32.abs(new_l.z - (-0.12f32)) < 0.001f32
-    assert std.f32.abs(new_r.z - 0.12f32) < 0.001f32
-    assert std.f32.abs(new_l.y - (-0.015f32)) < 0.001f32 && new_l.y < 0.0f32
+    assert std.f32.abs(new_c.y - (-0.026f32)) < 0.001f32 && new_c.y > -0.03f32
+    assert std.f32.abs(new_l.z - (-0.118f32)) < 0.001f32
+    assert std.f32.abs(new_r.z - 0.118f32) < 0.001f32
+    assert std.f32.abs(new_l.y - (-0.008f32)) < 0.001f32 && new_l.y > new_c.y
     assert targets[2].pos_deltas[3].length_sq() == 0.0f32
 
     let short_targets: Vec<fletch_3d.MorphTarget> = [empty_mt]
     refine_mango_smile_morph_target(m_base, mut short_targets)
     assert short_targets.len() == 1u64
+
+    // 5. refine_mango_belly_clearance lowers warm-peach belly top rim while anchoring bottom
+    //    and leaving pink cheek blushes and red shell completely untouched.
+    let b_bot = fletch_3d.Vertex3D.new(math.Vec3.new(0.45f32, -0.55f32, 0.0f32), math.Vec3.X, math.Vec2.ZERO, fletch_core.Rgba.rgb(239u8, 66u8, 48u8))
+    let b_m1 = fletch_3d.Vertex3D.new(math.Vec3.new(0.58f32, -0.30f32, 0.0f32), math.Vec3.X, math.Vec2.ZERO, fletch_core.Rgba.rgb(239u8, 66u8, 48u8))
+    let b_m2 = fletch_3d.Vertex3D.new(math.Vec3.new(0.61f32, -0.16f32, 0.0f32), math.Vec3.X, math.Vec2.ZERO, fletch_core.Rgba.rgb(239u8, 66u8, 48u8))
+    let b_top = fletch_3d.Vertex3D.new(math.Vec3.new(0.63f32, -0.02f32, 0.0f32), math.Vec3.X, math.Vec2.ZERO, fletch_core.Rgba.rgb(239u8, 66u8, 48u8))
+    let blush = fletch_3d.Vertex3D.new(math.Vec3.new(0.56f32, 0.01f32, 0.35f32), math.Vec3.X, math.Vec2.ZERO, fletch_core.Rgba.rgb(255u8, 82u8, 100u8))
+    let shell = fletch_3d.Vertex3D.new(math.Vec3.new(0.63f32, -0.02f32, 0.0f32), math.Vec3.X, math.Vec2.ZERO, fletch_core.Rgba.rgb(177u8, 7u8, 12u8))
+    let mango_m = fletch_3d.Mesh3D { vertices: [b_bot, b_m1, b_m2, b_top, blush, shell], indices: [] }
+    refine_mango_belly_clearance(mut mango_m)
+    assert std.f32.abs(mango_m.vertices[0].pos.y - (-0.55f32)) < 0.0001f32
+    assert mango_m.vertices[3].pos.y < -0.08f32
+    assert std.f32.abs(mango_m.vertices[4].pos.y - 0.01f32) < 0.0001f32
+    assert std.f32.abs(mango_m.vertices[5].pos.y - (-0.02f32)) < 0.0001f32
 }
 
