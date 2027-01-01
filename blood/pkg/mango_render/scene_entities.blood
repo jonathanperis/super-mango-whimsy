@@ -217,22 +217,49 @@ priv fn saw_bed_biome_tint(biome: mango_core.BiomeId) -> fletch_core.Rgba {
     }
 }
 
-priv fn collect_bouncepad_instances(stage: view StageVisualData, lo: f32, hi: f32, mut insts: Vec<fletch_3d.Instance3D>) {
-    insts.clear()
-    for i in 0..stage.bouncepads.len() {
-        let bp = stage.bouncepads[i]
-        let bx = mango_core.wx((bp.x_px + 24.0f32).to_f64()).to_f32()
-        if bx >= lo && bx <= hi {
-            let by = terrace_top_y_at_px(stage, bp.x_px + 24.0f32)
-            let sc: f32 = if bp.is_high { 1.32f32 } else if bp.is_medium { 1.18f32 } else { 0.96f32 }
-            let tier: u8 = if bp.pad_type >= 1u8 && bp.pad_type <= 3u8 { bp.pad_type } else if bp.is_high { 3u8 } else if bp.is_medium { 2u8 } else { 1u8 }
-            let tint = bouncepad_cap_color(stage.biome, tier)
-            insts.push(fletch_3d.Instance3D.from_transform(
-                math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.IDENTITY, math.Vec3.new(bx, by + 0.08f32, FRONT_LANE_Z)),
-                tint,
-            ))
+pub fn compute_bouncepad_transform(
+    stage: view StageVisualData,
+    bp: StageBouncepadDesc,
+    bp_idx: u64,
+    bounce_timers: [f32],
+    hero_mx: f32,
+    time_sec: f32,
+    use_live: bool,
+    fw: view mango_core.MangoFletchWorld,
+    y_extra: f32,
+) -> (f32, math.Mat4) {
+    let bx = mango_core.wx((bp.x_px + 24.0f32).to_f64()).to_f32()
+    let by_base = terrace_top_y_at_px(stage, bp.x_px + 24.0f32)
+    if use_live && bp.parent_uid_hash != 0u64 {
+        if fw_nth_bounce_sensor(fw, bp_idx) is .Some(bsi) {
+            let bs = fw.sensors[bsi]
+            let y_off: f32 = if bp.is_high { 0.22f32 } else if bp.is_medium { 0.20f32 } else { 0.18f32 }
+            bx = bs.pos.x
+            by_base = bs.pos.y - y_off
         }
     }
+    let sc: f32 = if bp.is_high { 1.28f32 } else if bp.is_medium { 1.12f32 } else { 0.96f32 }
+    let bt = if bp_idx < bounce_timers.len() { bounce_timers[bp_idx] } else { 0.0f32 }
+    let sy_anim: f32 = if bt > 0.0f32 {
+        let p = 1.0f32 - std.f32.clamp(bt / 0.52f32, 0.0f32, 1.0f32)
+        if p < 0.22f32 {
+            1.0f32 - (p / 0.22f32) * 0.42f32
+        } else {
+            let e = (p - 0.22f32) / 0.78f32
+            1.0f32 + std.f32.sin(e * 12.566f32) * (1.0f32 - e) * 0.46f32
+        }
+    } else {
+        let dist = std.f32.abs(hero_mx - bx)
+        let prox = std.f32.clamp(1.0f32 - dist / 2.4f32, 0.0f32, 1.0f32)
+        1.0f32 + std.f32.sin(time_sec * 5.2f32 + bp_idx.to_f32()) * 0.08f32 * prox
+    }
+    let sx_anim = 1.0f32 / std.f32.sqrt(std.f32.max(0.5f32, sy_anim))
+    let m = math.Mat4.from_scale_rotation_translation(
+        math.Vec3.new(sc * sx_anim, sc * sy_anim, sc * sx_anim),
+        math.Quat.IDENTITY,
+        math.Vec3.new(bx, by_base + y_extra, FLOOR_Z_CENTER + 0.16f32),
+    )
+    (bx, m)
 }
 
 priv fn reset_procedural_material_state() needs { fletch_3d.Draw3D } {
@@ -1079,40 +1106,14 @@ priv fn draw_stage_entities(
         let hero_mx = mango_core.wx(pose.x_px).to_f32()
         for i in 0..r.stage.bouncepads.len() {
             let bp = r.stage.bouncepads[i]
-            let bx = mango_core.wx((bp.x_px + 24.0f32).to_f64()).to_f32()
-            let by_base = terrace_top_y_at_px(r.stage, bp.x_px + 24.0f32)
-            if use_live && bp.parent_uid_hash != 0u64 {
-                if fw_nth_bounce_sensor(fw, i) is .Some(bsi) {
-                    let bs = fw.sensors[bsi]
-                    let y_off: f32 = if bp.is_high { 0.22f32 } else if bp.is_medium { 0.20f32 } else { 0.18f32 }
-                    bx = bs.pos.x
-                    by_base = bs.pos.y - y_off
-                }
-            }
+            let y_extra: f32 = if bpad_opt is .Some(_) { 0.0f32 } else { 0.04f32 }
+            let (bx, m) = compute_bouncepad_transform(r.stage, bp, i, r.bounce_timers, hero_mx, time_sec, use_live, fw, y_extra)
             if bx >= lo && bx <= hi {
-                let sc: f32 = if bp.is_high { 1.28f32 } else if bp.is_medium { 1.12f32 } else { 0.96f32 }
-                let bt = if i < r.bounce_timers.len() { r.bounce_timers[i] } else { 0.0f32 }
-                let sy_anim: f32 = if bt > 0.0f32 {
-                    let p = 1.0f32 - std.f32.clamp(bt / 0.52f32, 0.0f32, 1.0f32)
-                    if p < 0.22f32 {
-                        1.0f32 - (p / 0.22f32) * 0.42f32
-                    } else {
-                        let e = (p - 0.22f32) / 0.78f32
-                        1.0f32 + std.f32.sin(e * 12.566f32) * (1.0f32 - e) * 0.46f32
-                    }
-                } else {
-                    let dist = std.f32.abs(hero_mx - bx)
-                    let prox = std.f32.clamp(1.0f32 - dist / 2.4f32, 0.0f32, 1.0f32)
-                    1.0f32 + std.f32.sin(time_sec * 5.2f32 + i.to_f32()) * 0.08f32 * prox
-                }
-                let sx_anim = 1.0f32 / std.f32.sqrt(std.f32.max(0.5f32, sy_anim))
                 let bp_tier: u8 = if bp.pad_type >= 1u8 && bp.pad_type <= 3u8 { bp.pad_type } else if bp.is_high { 3u8 } else if bp.is_medium { 2u8 } else { 1u8 }
                 let cap_c = bouncepad_cap_color(r.stage.biome, bp_tier)
                 if bpad_opt is .Some(bpad) {
-                    let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(sc * sx_anim, sc * sy_anim, sc * sx_anim), math.Quat.IDENTITY, math.Vec3.new(bx, by_base, FLOOR_Z_CENTER + 0.16f32))
                     draw_gpu_model(bank.models[bpad], m, cap_c)
                 } else {
-                    let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(sc * sx_anim, sc * sy_anim, sc * sx_anim), math.Quat.IDENTITY, math.Vec3.new(bx, by_base + 0.04f32, FLOOR_Z_CENTER + 0.16f32))
                     let coil_c = match r.stage.biome {
                         .MagmaBasalt | .ObsidianKeep => fletch_core.Rgba.rgb(228u8, 184u8, 138u8),
                         .CloudspireSkyway | .StarlightWhimsy => fletch_core.Rgba.rgb(248u8, 224u8, 142u8),

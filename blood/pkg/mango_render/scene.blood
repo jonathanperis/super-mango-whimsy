@@ -1656,21 +1656,26 @@ priv fn render_frame_core(
                 fletch_3d.draw_mesh_gpu(r.kit.opaque_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
             }
         }
-        if !skip_secondary_sh && !r.shared_kit.spring_cap_gpu.is_none() {
-            let floor_top_y = mango_core.wy(mango_core.FLOOR_Y).to_f32()
+        let hero_mx_sh = mango_core.wx(mango_x_px).to_f32()
+        if !skip_secondary_sh && r.handles.m_bouncepad is .Some(bpad) {
+            r.scratch.insts_a.clear()
             for i in 0..r.stage.bouncepads.len() {
                 let bp = r.stage.bouncepads[i]
-                let bx = mango_core.wx((bp.x_px + 24.0f32).to_f64()).to_f32()
+                let (bx, m) = compute_bouncepad_transform(r.stage, bp, i, r.bounce_timers, hero_mx_sh, time_sec, use_live, fw, 0.0f32)
                 if bx >= lo && bx <= hi {
-                    let sc: f32 = if bp.is_high { 1.28f32 } else if bp.is_medium { 1.12f32 } else { 0.96f32 }
-                    let m = math.Mat4.from_scale_rotation_translation(math.Vec3.splat(sc), math.Quat.IDENTITY, math.Vec3.new(bx, floor_top_y + 0.04f32, FLOOR_Z_CENTER + 0.16f32))
-                    fletch_3d.draw_mesh_gpu(r.shared_kit.spring_cap_gpu, m, fletch_core.TextureId.NONE, fletch_core.WHITE)
+                    r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(m, fletch_core.WHITE))
                 }
             }
-        } else if !skip_secondary_sh && r.handles.m_bouncepad is .Some(bpad) {
-            collect_bouncepad_instances(r.stage, lo, hi, mut r.scratch.insts_a)
             if r.scratch.insts_a.len() > 0u64 {
                 draw_gpu_model_instanced_scratch(bank.models[bpad], r.scratch.insts_a, mut r.scratch.part_insts)
+            }
+        } else if !skip_secondary_sh && !r.shared_kit.spring_cap_gpu.is_none() {
+            for i in 0..r.stage.bouncepads.len() {
+                let bp = r.stage.bouncepads[i]
+                let (bx, m) = compute_bouncepad_transform(r.stage, bp, i, r.bounce_timers, hero_mx_sh, time_sec, use_live, fw, 0.04f32)
+                if bx >= lo && bx <= hi {
+                    fletch_3d.draw_mesh_gpu(r.shared_kit.spring_cap_gpu, m, fletch_core.TextureId.NONE, fletch_core.WHITE)
+                }
             }
         }
         if r.handles.m_stone_arch is .Some(aid) {

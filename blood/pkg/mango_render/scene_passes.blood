@@ -1089,6 +1089,11 @@ priv fn draw_translucent_fx_pass(
 
     if !r.shared_kit.axe_smear_gpu.is_none() && r.stage.axe_traps.len() > 0u64 {
         r.scratch.insts_a.clear()
+        let (smear_inst_c, smear_em, smear_em_str) = match r.stage.biome {
+            .StarlightWhimsy => (fletch_core.Rgba.new(255u8, 224u8, 122u8, 156u8), fletch_core.Rgba.rgb(255u8, 212u8, 92u8), 0.62f32),
+            .CloudspireSkyway => (fletch_core.Rgba.new(255u8, 242u8, 198u8, 138u8), fletch_core.Rgba.rgb(255u8, 234u8, 172u8), 0.54f32),
+            _ => (fletch_core.Rgba.new(212u8, 228u8, 255u8, 132u8), fletch_core.Rgba.rgb(212u8, 228u8, 255u8), 0.52f32),
+        }
         for i in 0..r.stage.axe_traps.len() {
             let ax = r.stage.axe_traps[i]
             let x = mango_core.wx(ax.pillar_x_px.to_f64()).to_f32()
@@ -1111,7 +1116,7 @@ priv fn draw_translucent_fx_pass(
                 if speed_s > 0.25f32 {
                     r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(
                         math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.85f32 + speed_s * 0.22f32, 0.95f32, 1.0f32), q, math.Vec3.new(x, y, FLOOR_Z_CENTER + 0.08f32)),
-                        fletch_core.Rgba.new(212u8, 228u8, 255u8, 128u8),
+                        smear_inst_c,
                     ))
                 }
             }
@@ -1119,7 +1124,7 @@ priv fn draw_translucent_fx_pass(
         if r.scratch.insts_a.len() > 0u64 {
             fletch_3d.set_material_3d(fletch_3d.Material3D {
                 albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.22f32, specular: 0.0f32,
-                emissive: fletch_core.Rgba.rgb(212u8, 228u8, 255u8), emissive_strength: 0.52f32,
+                emissive: smear_em, emissive_strength: smear_em_str,
             })
             fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.axe_smear_gpu, r.scratch.insts_a, fletch_core.TextureId.NONE)
         }

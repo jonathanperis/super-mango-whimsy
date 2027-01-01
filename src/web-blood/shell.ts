@@ -960,10 +960,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     setLoadingProgress(8, 'Loading Blood Wasm32 engine…');
     const wasmUrl = `${basePath}wasm/mango_web.wasm.gz`;
     const campUrl = `${basePath}data/campaign_stages.json.gz`;
-    const [wasmBytes, campBuf] = await Promise.all([
-      fetchMaybeGzipped(wasmUrl, wasmUrl),
-      fetchMaybeGzipped(campUrl, campUrl),
-    ]);
+    const wasmPromise = fetchMaybeGzipped(wasmUrl, wasmUrl);
+    const campPromise = fetchMaybeGzipped(campUrl, campUrl);
+    audio.prewarm();
+    const [wasmBytes, campBuf] = await Promise.all([wasmPromise, campPromise]);
     qa.wasmBytes = wasmBytes.byteLength;
 
     const { instance } = await WebAssembly.instantiate(wasmBytes, {});
