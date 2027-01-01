@@ -402,7 +402,7 @@ priv fn render_postfx_pipeline(
             let bloom_str = 0.0f32
             if r.config.enable_bloom && r.bloom.mips.len() > 0u64 {
                 let bloom_thr = 1.04f32 - 0.14f32 * wonder_mix
-                bloom_tex = render_bloom_pyramid(r, post_tex, bloom_thr, 0.42f32, 1.15f32)
+                bloom_tex = render_bloom_pyramid(r, post_tex, bloom_thr, 0.42f32, 1.32f32)
                 bloom_str = 0.20f32 + 0.06f32 * wonder_mix
             }
             let (sh_tint, hi_tint) = match r.stage.biome {
@@ -418,7 +418,7 @@ priv fn render_postfx_pipeline(
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "gamma", 2.2f32)
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "punch", 1.24f32)
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "bloom_strength", if !bloom_tex.is_none() { bloom_str } else { 0.0f32 })
-            let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "bloom_offset", 1.15f32)
+            let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "bloom_offset", 1.32f32)
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "vignette_strength", vig)
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "enable_vignette", if r.config.enable_vignette { 1.0f32 } else { 0.0f32 })
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "wonder_mix", wonder_mix)
@@ -504,7 +504,7 @@ priv fn render_postfx_pipeline(
             if r.config.enable_bloom && r.bloom.mips.len() > 0u64 {
                 let bloom_thr = 1.04f32 - 0.14f32 * wonder_mix
                 let bloom_str = 0.20f32 + 0.06f32 * wonder_mix
-                let fb_bloom = render_bloom_pyramid(r, post_tex, bloom_thr, 0.42f32, 1.15f32)
+                let fb_bloom = render_bloom_pyramid(r, post_tex, bloom_thr, 0.42f32, 1.32f32)
                 let next_rt_b = pick_post_rt(r, cur_is_a, web_post_idx)
                 web_post_idx = web_post_idx + 1u64
                 fletch_2d.begin_texture_mode(next_rt_b)
@@ -513,7 +513,7 @@ priv fn render_postfx_pipeline(
                 if !fb_bloom.is_none() {
                     fletch_2d.begin_blend_mode(.Additive)
                     fletch_2d.draw_postfx(
-                        fletch_2d.PostFxPass.dual_kawase_up(bloom_str, 1.15f32),
+                        fletch_2d.PostFxPass.dual_kawase_up(bloom_str, 1.32f32),
                         fb_bloom,
                         full_dst,
                         0.0f32,

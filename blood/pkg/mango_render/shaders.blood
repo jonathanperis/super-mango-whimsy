@@ -880,10 +880,8 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
       let v_casc_l = dot(v_casc, vec3f(0.2126, 0.7152, 0.0722));
       river_v = mix(river_v, mix(river_v, v_casc * mix(vec3f(0.84, 1.06, 1.08), vec3f(0.58, 0.74, 1.16), wm * 0.82), 0.62), 0.38);
       let dfx = (wpos.x - v.x * 0.22) * 1.35 - t * 0.52;
-      let rc_r = smoothstep(0.58, 0.94, (1.0 - abs(sin((dfx + 0.032) * 3.1 - wpos.z * 2.5 + t * 0.72))) * (1.0 - abs(cos((dfx + 0.032) * 2.2 + wpos.z * 3.4 - t * 0.85))));
-      let rc_g = smoothstep(0.58, 0.94, (1.0 - abs(sin(dfx * 3.1 - wpos.z * 2.5 + t * 0.72))) * (1.0 - abs(cos(dfx * 2.2 + wpos.z * 3.4 - t * 0.85))));
-      let rc_b = smoothstep(0.58, 0.94, (1.0 - abs(sin((dfx - 0.032) * 3.1 - wpos.z * 2.5 + t * 0.72))) * (1.0 - abs(cos((dfx - 0.032) * 2.2 + wpos.z * 3.4 - t * 0.85))));
-      river_v = river_v + vec3f(rc_r, rc_g, rc_b) * mix(vec3f(0.24, 0.84, 0.96), vec3f(0.46, 0.86, 1.0), wm * 0.75) * (0.34 + 0.24 * smoothstep(0.15, 0.85, d_fac));
+      let rc = smoothstep(0.58, 0.94, (1.0 - abs(sin(dfx * 3.1 - wpos.z * 2.5 + t * 0.72))) * (1.0 - abs(cos(dfx * 2.2 + wpos.z * 3.4 - t * 0.85))));
+      river_v = river_v + vec3f(0.86, 1.0, 1.08) * rc * mix(vec3f(0.24, 0.84, 0.96), vec3f(0.46, 0.86, 1.0), wm * 0.75) * (0.34 + 0.24 * smoothstep(0.15, 0.85, d_fac));
       let rf_v = 1.0 - clamp(v.y, 0.0, 1.0);
       if (wm > 0.002) {
         let r_ba = 0.5 + 0.5 * sin(wpos.x * 0.68 - t * 0.60 + wpos.z * 0.52 + rip_v * 1.6);
@@ -1166,8 +1164,11 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let alb_luma = dot(alb_base, vec3f(0.2126, 0.7152, 0.0722));
   let alb_dist = mix(alb_base, vec3f(alb_luma), bg_depth_t * 0.10);
   let alb = mix(alb_dist, vec3f(0.54, 0.70, 0.76), bg_depth_t * 0.08 * (1.0 - wm));
-  let sh_off = mix(0.014, 0.11, 1.0 - clamp(dot(n, l), 0.0, 1.0));
-  let sh = sample_shadow(wpos + n * sh_off);
+  var sh = 1.0;
+  if (wpos.z > -5.8) {
+    let sh_off = mix(0.014, 0.11, 1.0 - clamp(dot(n, l), 0.0, 1.0));
+    sh = sample_shadow(wpos + n * sh_off);
+  }
   let ndl = dot(n, l);
   let wrap = clamp((ndl + 0.32) / 1.32, 0.0, 1.0);
   let shade_c = mix(vec3f(0.05, 0.16, 0.14), vec3f(1.0), wrap * (0.06 + 0.94 * sh));
@@ -1236,8 +1237,11 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let whimsy_alb = day_alb * vec3f(0.24, 0.58, 0.92) + vec3f(0.014, 0.044, 0.070) * (0.5 + 0.5 * shell_t);
   let alb = mix(day_alb, whimsy_alb, wm * 0.85);
 
-  let sh_off = mix(0.012, 0.08, 1.0 - clamp(dot(n, l), 0.0, 1.0));
-  let sh = sample_shadow(wpos + n * sh_off);
+  var sh = 1.0;
+  if (shell_t < 0.45) {
+    let sh_off = mix(0.012, 0.08, 1.0 - clamp(dot(n, l), 0.0, 1.0));
+    sh = sample_shadow(wpos + n * sh_off);
+  }
   let wrap = clamp((dot(n, l) + 0.30) / 1.30, 0.0, 1.0);
   let om_nv = 1.0 - max(dot(n, v), 0.0);
   let rim_p = om_nv * om_nv * sqrt(om_nv);
@@ -1523,7 +1527,7 @@ fn lin_to_srgb_ch(c: f32) -> f32 {
 }
 
 fn shade(uv: vec2f, px: vec2f) -> vec4f {
-  let k = px.x * 0.0;
+  let k = px.x * 0.0 + params.bloom_offset * 0.0;
   let src = sample_tex(uv);
   var hdr = clamp(src.rgb, vec3f(0.0), vec3f(65504.0));
   let wm = clamp(params.wonder_mix, 0.0, 1.0);
@@ -1553,32 +1557,26 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
       }
     }
     let day_gate = params.gr_strength * (1.0 - smoothstep(0.0, 0.85, wm));
-    if (day_gate > 0.001 && uv.y <= 0.78) {
-      let sun = vec2f(params.sun_x, params.sun_y);
-      let step_uv = (sun - uv) * 0.1666667;
+    let sun = vec2f(params.sun_x, params.sun_y);
+    let dsun = length(uv - sun);
+    if (day_gate > 0.001 && uv.y < 0.74 && dsun < 1.05) {
+      let step_uv = sun - uv;
       var vis = 0.0;
-      vis += select(0.0, 1.0, sample_depth(clamp(uv + step_uv * 1.0, vec2f(0.0), vec2f(1.0))) >= 0.998) * 0.95;
-      vis += select(0.0, 1.0, sample_depth(clamp(uv + step_uv * 2.0, vec2f(0.0), vec2f(1.0))) >= 0.998) * 0.80;
-      vis += select(0.0, 1.0, sample_depth(clamp(uv + step_uv * 3.0, vec2f(0.0), vec2f(1.0))) >= 0.998) * 0.65;
-      vis += select(0.0, 1.0, sample_depth(clamp(uv + step_uv * 4.0, vec2f(0.0), vec2f(1.0))) >= 0.998) * 0.50;
-      vis += select(0.0, 1.0, sample_depth(clamp(uv + step_uv * 5.0, vec2f(0.0), vec2f(1.0))) >= 0.998) * 0.35;
-      vis += select(0.0, 1.0, sample_depth(clamp(uv + step_uv * 6.0, vec2f(0.0), vec2f(1.0))) >= 0.998) * 0.20;
-      let dsun = length(uv - sun);
+      vis += select(0.0, 1.0, sample_depth(clamp(uv + step_uv * 0.18, vec2f(0.0), vec2f(1.0))) >= 0.998) * 0.95;
+      vis += select(0.0, 1.0, sample_depth(clamp(uv + step_uv * 0.38, vec2f(0.0), vec2f(1.0))) >= 0.998) * 0.75;
+      vis += select(0.0, 1.0, sample_depth(clamp(uv + step_uv * 0.62, vec2f(0.0), vec2f(1.0))) >= 0.998) * 0.50;
+      vis += select(0.0, 1.0, sample_depth(clamp(uv + step_uv * 0.88, vec2f(0.0), vec2f(1.0))) >= 0.998) * 0.25;
       let scatter = exp(-dsun * 2.85);
       let beam_ang = atan2(uv.y - sun.y, uv.x - sun.x);
       let beam_mod = 0.68 + 0.32 * sin(beam_ang * 14.0 + frame.time * 0.25);
       let upper = 1.0 - smoothstep(0.04, 0.74, uv.y);
-      let shaft = clamp((vis * 0.173913) * scatter * beam_mod * upper * day_gate * 1.55 * (0.30 + 0.70 * d0), 0.0, 0.17);
+      let shaft = clamp((vis * 0.244898) * scatter * beam_mod * upper * day_gate * 1.55 * (0.30 + 0.70 * d0), 0.0, 0.17);
       hdr = clamp(hdr + params.shaft_tint * shaft, vec3f(0.0), vec3f(65504.0));
     }
   }
   if (params.bloom_strength > 0.0001) {
-    let h = vec2f(params.bloom_offset / max(frame.resolution.x, 1.0), params.bloom_offset / max(frame.resolution.y, 1.0));
-    var bs = sample_aux(0, uv + vec2f(-h.x, -h.y)).rgb;
-    bs += sample_aux(0, uv + vec2f(h.x, -h.y)).rgb;
-    bs += sample_aux(0, uv + vec2f(-h.x, h.y)).rgb;
-    bs += sample_aux(0, uv + vec2f(h.x, h.y)).rgb;
-    hdr = clamp(hdr + max(bs, vec3f(0.0)) * (params.bloom_strength * 0.25), vec3f(0.0), vec3f(65504.0));
+    let bs = sample_aux(0, uv).rgb;
+    hdr = clamp(hdr + max(bs, vec3f(0.0)) * params.bloom_strength, vec3f(0.0), vec3f(65504.0));
   }
   let c = max(hdr * (params.exposure + wm * 0.03), vec3f(0.0));
   // Explicit scalar dot products for Linear sRGB -> Rec.2020 -> AgX Inset (5-target MSL/HLSL/GLSL safe)

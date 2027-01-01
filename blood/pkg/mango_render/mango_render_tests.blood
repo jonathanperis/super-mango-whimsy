@@ -2302,19 +2302,19 @@ test "fletch_beta19_unified_dual_kawase_bloom_chain" {
         let cfg = RenderPipelineConfig.gpu_1280x720()
         cfg.use_unique_post_rts = true
         let r = DioramaRenderer.create(cfg, builtin_stage_1_1_visual())
-        assert r.bloom.mips.len() == 4u64
-        for i in 0..4u64 {
+        assert r.bloom.mips.len() == 3u64
+        for i in 0..3u64 {
             assert !r.bloom.mips[i].is_none()
             assert r.bloom.mips[i].hdr
         }
         assert r.bloom.mips[0].width == 640u32 && r.bloom.mips[0].height == 360u32
-        assert r.bloom.mips[3].width == 80u32 && r.bloom.mips[3].height == 45u32
+        assert r.bloom.mips[2].width == 160u32 && r.bloom.mips[2].height == 90u32
         r.resize(393u32, 852u32)
         assert r.bloom.mips.len() == 2u64
         assert !r.bloom.mips[0].is_none() && r.bloom.mips[0].hdr
         assert r.bloom.mips[0].width == 196u32 && r.bloom.mips[0].height == 426u32
         r.resize(1280u32, 720u32)
-        assert r.bloom.mips.len() == 4u64
+        assert r.bloom.mips.len() == 3u64
         r.unload()
         assert r.bloom.mips.len() == 0u64
     }
@@ -3845,5 +3845,80 @@ test "wave45c fused ssao+dof shader compiles and backdrop unlit fx mode exists" 
     assert SMW_BACKDROP_CLAY_WGSL.contains("fx_emissive")
     assert SMW_BACKDROP_CLAY_WGSL.contains("fx_albedo_scale")
     assert SMW_BACKDROP_CLAY_WGSL.contains("params.backdrop_mode > 3.5")
+}
+
+test "wave45d single shadow gating, 3-mip bloom, and 1-tap bloom composite" {
+    let sm2 = fletch_2d.ShaderSlotMap.new()
+    let ok2 = try {
+        let oid = sm2.load_wgsl("wave45d_og", SMW_OUTPUT_GRADE_2D_WGSL)?
+        assert sm2.emit_wgsl_2d_source(oid)?.len() > 0u64
+        assert sm2.emit_msl_source(oid)?.len() > 0u64
+        assert sm2.emit_glsl450_source(oid)?.len() > 0u64
+        assert sm2.emit_glsl_es300_source(oid)?.len() > 0u64
+        assert sm2.emit_hlsl50_source(oid)?.len() > 0u64
+        true
+    } catch {
+        fletch_2d.ShaderError.CompileFailed { message } => {
+            let _ = message
+            false
+        },
+        fletch_2d.ShaderError.InvalidShader => false,
+        fletch_2d.ShaderError.RenderFailed { message } => {
+            let _ = message
+            false
+        },
+    }
+    assert ok2
+    assert SMW_OUTPUT_GRADE_2D_WGSL.contains("dsun < 1.05")
+    assert !SMW_OUTPUT_GRADE_2D_WGSL.contains("sample_aux(0, uv + vec2f(")
+
+    let sm3 = fletch_3d.Shader3DSlotMap.new()
+    let ok3 = try {
+        let _fid = sm3.load_wgsl("wave45d_fol", SMW_FOLIAGE_WIND_WGSL)?
+        let p_fol = fletch_3d.parse_shader_3d_wgsl(SMW_FOLIAGE_WIND_WGSL)?
+        assert fletch_3d.emit_wgsl_3d(p_fol).len() > 0u64
+        assert fletch_3d.emit_msl_3d(p_fol).len() > 0u64
+        let (f4v, f4f, f4p) = fletch_3d.emit_glsl450_3d(p_fol)
+        assert f4v.len() > 0u64 && f4f.len() > 0u64 && f4p.len() > 0u64
+        let (f3v, f3f, f3p) = fletch_3d.emit_glsl300_3d(p_fol)
+        assert f3v.len() > 0u64 && f3f.len() > 0u64 && f3p.len() > 0u64
+        assert fletch_3d.emit_hlsl50_3d(p_fol).len() > 0u64
+
+        let _gid = sm3.load_wgsl("wave45d_gs", SMW_GRASS_SHELLS_WGSL)?
+        let p_gs = fletch_3d.parse_shader_3d_wgsl(SMW_GRASS_SHELLS_WGSL)?
+        assert fletch_3d.emit_wgsl_3d(p_gs).len() > 0u64
+        assert fletch_3d.emit_msl_3d(p_gs).len() > 0u64
+        let (g4v, g4f, g4p) = fletch_3d.emit_glsl450_3d(p_gs)
+        assert g4v.len() > 0u64 && g4f.len() > 0u64 && g4p.len() > 0u64
+        let (g3v, g3f, g3p) = fletch_3d.emit_glsl300_3d(p_gs)
+        assert g3v.len() > 0u64 && g3f.len() > 0u64 && g3p.len() > 0u64
+        assert fletch_3d.emit_hlsl50_3d(p_gs).len() > 0u64
+
+        let _wid = sm3.load_wgsl("wave45d_w", SMW_WATER_WGSL)?
+        let p_w = fletch_3d.parse_shader_3d_wgsl(SMW_WATER_WGSL)?
+        assert fletch_3d.emit_wgsl_3d(p_w).len() > 0u64
+        assert fletch_3d.emit_msl_3d(p_w).len() > 0u64
+        let (w4v, w4f, w4p) = fletch_3d.emit_glsl450_3d(p_w)
+        assert w4v.len() > 0u64 && w4f.len() > 0u64 && w4p.len() > 0u64
+        let (w3v, w3f, w3p) = fletch_3d.emit_glsl300_3d(p_w)
+        assert w3v.len() > 0u64 && w3f.len() > 0u64 && w3p.len() > 0u64
+        assert fletch_3d.emit_hlsl50_3d(p_w).len() > 0u64
+        true
+    } catch {
+        fletch_2d.ShaderError.CompileFailed { message } => {
+            let _ = message
+            false
+        },
+        fletch_2d.ShaderError.InvalidShader => false,
+        fletch_2d.ShaderError.RenderFailed { message } => {
+            let _ = message
+            false
+        },
+    }
+    assert ok3
+    assert SMW_GRASS_SHELLS_WGSL.contains("shell_t < 0.45")
+    assert SMW_FOLIAGE_WIND_WGSL.contains("wpos.z > -5.8")
+    assert !SMW_WATER_WGSL.contains("rc_r")
+    assert desired_bloom_mips(RenderPipelineConfig.gpu_1280x720()) == 3u32
 }
 

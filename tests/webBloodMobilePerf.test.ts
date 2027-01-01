@@ -163,4 +163,58 @@ describe('mobilePerf helpers', () => {
     expect(computeScaledBackingSize(100, 80, 1, 1920, 0.5)).toEqual({ w: 240, h: 160 });
     expect(computeScaledBackingSize(Number.NaN, -10, Number.NaN, 0, Number.NaN)).toEqual({ w: 1280, h: 720 });
   });
+
+  test('BloodDrsGovernor respects warmupFrames, waits a full cooldown after warmup, and resets cleanly', () => {
+    const gov = new BloodDrsGovernor({
+      minScale: 0.72,
+      maxScale: 1.0,
+      step: 0.05,
+      minAdjustIntervalMs: 900,
+      warmupFrames: 30,
+    });
+    let t = 0;
+    for (let i = 0; i < 30; i++) {
+      t += 45;
+      const r = gov.update(45, t, true);
+      expect(r).toEqual({ scale: 1.0, changed: false, stepDownQuality: false });
+    }
+    const afterWarmupMs = t;
+    // Fast 16.67ms frames during cooldown must stay at 1.0 (boot spikes didn't pollute EMA)
+    for (let i = 0; i < 70; i++) {
+      t += 16.67;
+      const r = gov.update(16.67, t, true);
+      expect(r.scale).toBe(1.0);
+    }
+    // Sustained 25ms frames inside cooldown must wait until minAdjustIntervalMs after warmup
+    const gov2 = new BloodDrsGovernor({
+      minScale: 0.72,
+      maxScale: 1.0,
+      step: 0.05,
+      minAdjustIntervalMs: 900,
+      warmupFrames: 10,
+    });
+    let t2 = 0;
+    for (let i = 0; i < 10; i++) {
+      t2 += 45;
+      expect(gov2.update(45, t2, true).scale).toBe(1.0);
+    }
+    const wEnd = t2;
+    for (let i = 0; i < 20; i++) {
+      t2 += 25; // 500ms < 900ms cooldown
+      expect(gov2.update(25, t2, true).scale).toBe(1.0);
+    }
+    expect(t2 - wEnd).toBeLessThan(900);
+    for (let i = 0; i < 25; i++) {
+      t2 += 25; // crosses 900ms cooldown
+      gov2.update(25, t2, true);
+    }
+    expect(gov2.scale).toBeLessThan(1.0);
+    gov2.reset();
+    expect(gov2.scale).toBe(1.0);
+    for (let i = 0; i < 10; i++) {
+      t2 += 45;
+      expect(gov2.update(45, t2, true).scale).toBe(1.0);
+    }
+    expect(afterWarmupMs).toBe(1350);
+  });
 });
