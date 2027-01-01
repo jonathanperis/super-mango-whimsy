@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   BloodDrsGovernor,
+  computeScaledBackingSize,
   isMobileDevice,
   resolveDefaultGraphicsOptions,
   resolveMaxDpr,
@@ -146,5 +147,20 @@ describe('mobilePerf helpers', () => {
     }
     expect(steppedDown).toBe(true);
     expect(gov.scale).toBeLessThan(1.0);
+  });
+
+  test('computeScaledBackingSize clamps to maxEdgeCap before applying drsScale', () => {
+    expect(computeScaledBackingSize(1440, 900, 2, 1920, 1.0)).toEqual({ w: 1920, h: 1200 });
+    expect(computeScaledBackingSize(1440, 900, 2, 1920, 0.85)).toEqual({ w: 1632, h: 1020 });
+    expect(computeScaledBackingSize(1440, 900, 2, 1920, 0.72)).toEqual({ w: 1382, h: 864 });
+
+    expect(computeScaledBackingSize(1440, 900, 2, 2560, 1.0)).toEqual({ w: 2560, h: 1600 });
+    expect(computeScaledBackingSize(1440, 900, 2, 2560, 0.85)).toEqual({ w: 2176, h: 1360 });
+
+    expect(computeScaledBackingSize(390, 844, 1.25, 1920, 1.0)).toEqual({ w: 488, h: 1056 });
+    expect(computeScaledBackingSize(390, 844, 1.25, 1920, 0.8)).toEqual({ w: 390, h: 844 });
+
+    expect(computeScaledBackingSize(100, 80, 1, 1920, 0.5)).toEqual({ w: 240, h: 160 });
+    expect(computeScaledBackingSize(Number.NaN, -10, Number.NaN, 0, Number.NaN)).toEqual({ w: 1280, h: 720 });
   });
 });

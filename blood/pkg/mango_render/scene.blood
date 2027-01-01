@@ -1009,7 +1009,7 @@ pub fn DioramaRenderer.create_ex(config: RenderPipelineConfig, move stage: Stage
     } else {
         fletch_core.RenderTextureId.NONE
     }
-    let rt_post_b = if config.enable_hdr_postfx {
+    let rt_post_b = if needs_post_b_rt(config, shaders) {
         fletch_2d.load_render_texture_hdr(config.width, config.height, 1u32)
     } else {
         fletch_core.RenderTextureId.NONE
@@ -2319,7 +2319,11 @@ pub fn DioramaRenderer.resize(mut r: DioramaRenderer, w: u32, h: u32) needs { fl
         fletch_core.RenderTextureId.NONE
     }
     r.rt_post_a = fletch_2d.load_render_texture_hdr(w, h, 1u32)
-    r.rt_post_b = fletch_2d.load_render_texture_hdr(w, h, 1u32)
+    r.rt_post_b = if needs_post_b_rt(r.config, r.shaders) {
+        fletch_2d.load_render_texture_hdr(w, h, 1u32)
+    } else {
+        fletch_core.RenderTextureId.NONE
+    }
     r.rt_post_srgb = fletch_2d.load_render_texture(w, h)
     if r.config.use_unique_post_rts {
         r.rt_post_extra.push(fletch_2d.load_render_texture(w, h))
@@ -2330,6 +2334,10 @@ pub fn DioramaRenderer.resize(mut r: DioramaRenderer, w: u32, h: u32) needs { fl
     } else {
         fletch_2d.DualKawaseBloomChain { mips: [], base_width: 0u32, base_height: 0u32 }
     }
+}
+
+priv fn needs_post_b_rt(config: RenderPipelineConfig, shaders: ShaderBank) -> bool {
+    config.enable_hdr_postfx && (shaders.dof_2d.is_none() || shaders.output_grade_2d.is_none())
 }
 
 priv fn snap_shadow_target(light_dir: math.Vec3, target: math.Vec3, extent: f32, map_size: u32) -> math.Vec3 {

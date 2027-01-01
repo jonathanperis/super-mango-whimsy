@@ -23,6 +23,7 @@ import {
 } from './audio';
 import {
   BloodDrsGovernor,
+  computeScaledBackingSize,
   isMobileDevice,
   resolveDefaultGraphicsOptions,
   resolveMaxDpr,
@@ -1002,13 +1003,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       const maxDpr = resolveMaxDpr(activeQuality, mobileDevice, Boolean(shotParam));
       const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), maxDpr);
       const scale = drsEnabled ? drsGovernor.scale : 1;
-      const targetW = cachedCanvasW * dpr * scale;
-      const targetH = cachedCanvasH * dpr * scale;
-      const maxEdge = Math.max(targetW, targetH);
       const maxEdgeCap = resolveMaxEdgeCap(activeQuality, mobileDevice, Boolean(shotParam), webgpuUnavailable);
-      const fit = maxEdge > maxEdgeCap ? maxEdgeCap / maxEdge : 1;
-      const w = Math.max(240, Math.round((targetW * fit) / 2) * 2);
-      const h = Math.max(160, Math.round((targetH * fit) / 2) * 2);
+      const { w, h } = computeScaledBackingSize(cachedCanvasW, cachedCanvasH, dpr, maxEdgeCap, scale);
       return { w, h, dpr };
     };
     let onDeviceLost: ((info: unknown) => void) | undefined;
