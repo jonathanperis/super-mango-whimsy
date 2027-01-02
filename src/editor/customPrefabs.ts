@@ -7,6 +7,9 @@ import { getPlatformBridge, type PlatformBridge } from '../platform/bridge';
 import { ENTITY_CATALOG, type EntityKind } from './catalog';
 
 let _customPrefabsRev = 0;
+let _customPrefabsCacheBridge: PlatformBridge | null = null;
+let _customPrefabsCacheRaw: string | null | undefined = undefined;
+let _customPrefabsCacheList: CustomPrefabEntry[] = [];
 
 export function getCustomPrefabsRevision(): number {
   return _customPrefabsRev;
@@ -14,6 +17,7 @@ export function getCustomPrefabsRevision(): number {
 
 export function bumpCustomPrefabsRevision(): void {
   _customPrefabsRev += 1;
+  _customPrefabsCacheRaw = undefined;
 }
 
 export const CUSTOM_PREFABS_STORAGE_KEY = 'smw_custom_prefabs_v1';
@@ -173,8 +177,8 @@ export function sanitizeCustomPrefabEntry(
   const createdAt = opts.freshId ? Date.now() : Math.round(rawCreatedAt);
   const accentRaw = typeof raw.accentColor === 'string' ? raw.accentColor.trim() : '';
   const accentColor = HEX_ACCENT_RE.test(accentRaw) ? accentRaw : items[0].color;
-  const generatedThumb = renderPrefabThumbnailSvgDataUrl(items, widthPx, heightPx);
   const safeRasterThumb = opts.forceGeneratedThumb ? undefined : validateThumbnailDataUrl(raw.thumbnailDataUrl);
+  const thumbnailDataUrl = safeRasterThumb ?? renderPrefabThumbnailSvgDataUrl(items, widthPx, heightPx);
   const id = opts.freshId ? safeIdSlug(rawName) : rawId;
   return {
     id,
@@ -184,7 +188,7 @@ export function sanitizeCustomPrefabEntry(
     heightPx,
     entityCount: items.length,
     accentColor,
-    thumbnailDataUrl: safeRasterThumb ?? generatedThumb,
+    thumbnailDataUrl,
     items,
   };
 }
@@ -192,14 +196,26 @@ export function sanitizeCustomPrefabEntry(
 export function loadCustomPrefabs(bridge: PlatformBridge = getPlatformBridge()): CustomPrefabEntry[] {
   try {
     const raw = bridge.readStorageSync(CUSTOM_PREFABS_STORAGE_KEY);
-    if (!raw) return [];
+    if (bridge === _customPrefabsCacheBridge && raw === _customPrefabsCacheRaw) {
+      return _customPrefabsCacheList;
+    }
+    _customPrefabsCacheBridge = bridge;
+    _customPrefabsCacheRaw = raw;
+    if (!raw) {
+      _customPrefabsCacheList = [];
+      return _customPrefabsCacheList;
+    }
     const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) {
+      _customPrefabsCacheList = [];
+      return _customPrefabsCacheList;
+    }
     const out: CustomPrefabEntry[] = [];
     for (let i = 0; i < parsed.length && out.length < MAX_CUSTOM_PREFABS; i++) {
       const clean = sanitizeCustomPrefabEntry(parsed[i]);
       if (clean) out.push(clean);
     }
+    _customPrefabsCacheList = out;
     return out;
   } catch {
     return [];
@@ -211,8 +227,11 @@ export function saveCustomPrefabs(
   bridge: PlatformBridge = getPlatformBridge(),
 ): boolean {
   try {
-    bridge.writeStorageSync(CUSTOM_PREFABS_STORAGE_KEY, JSON.stringify(list));
+    const serialized = JSON.stringify(list);
+    bridge.writeStorageSync(CUSTOM_PREFABS_STORAGE_KEY, serialized);
     _customPrefabsRev += 1;
+    _customPrefabsCacheBridge = bridge;
+    _customPrefabsCacheRaw = undefined;
     return true;
   } catch {
     return false;

@@ -33,7 +33,10 @@ pub fn build_shared_kit_meshes() -> SharedKitMeshes needs { fletch_3d.Draw3D } {
     }
 }
 
-priv fn build_opaque_chunks_gpu(op: view fletch_3d.Mesh3D, chunk_w: f32) -> Vec<OpaqueChunkGpu> needs { fletch_3d.Draw3D } {
+/// Partitions a mesh into X-chunks; when `split_shadow_z` is true, splits triangles cleanly into
+/// disjoint foreground (`max_z >= z_split`, `casts_shadow = true`) and background (`max_z < z_split`,
+/// `casts_shadow = false`) chunks with zero vertex duplication.
+priv fn build_opaque_chunks_gpu_split(op: view fletch_3d.Mesh3D, chunk_w: f32, split_shadow_z: bool, z_split: f32) -> Vec<OpaqueChunkGpu> needs { fletch_3d.Draw3D } {
     let out: Vec<OpaqueChunkGpu> = []
     let nv = op.vertices.len()
     let ni = op.indices.len()
@@ -41,49 +44,59 @@ priv fn build_opaque_chunks_gpu(op: view fletch_3d.Mesh3D, chunk_w: f32) -> Vec<
     let min_x = op.vertices[0].pos.x
     let max_x = min_x
     let min_z = op.vertices[0].pos.z
+    let max_z_all = min_z
     for vi in 1..nv {
         let px = op.vertices[vi].pos.x
         let pz = op.vertices[vi].pos.z
         if px < min_x { min_x = px }
         if px > max_x { max_x = px }
         if pz < min_z { min_z = pz }
+        if pz > max_z_all { max_z_all = pz }
     }
-    let span = max_x - min_x
+    let span = std.f32.max(0.01f32, max_x - min_x)
     let raw_n = if chunk_w > 1.0f32 && span > chunk_w { std.f32.ceil(span / chunk_w).to_u64() } else { 1u64 }
     let n_chunks = std.num.clamp(raw_n, 1u64, 16u64)
-    if n_chunks == 1u64 {
-        out.push(OpaqueChunkGpu { gpu: fletch_3d.load_mesh_gpu(op), min_x, max_x, min_z })
+    let has_split = split_shadow_z && min_z < z_split && max_z_all >= z_split
+    if !has_split && n_chunks == 1u64 {
+        out.push(OpaqueChunkGpu { gpu: fletch_3d.load_mesh_gpu(op), min_x, max_x, min_z, casts_shadow: max_z_all >= z_split || !split_shadow_z })
         return out
     }
+    let n_layers: u64 = if has_split { 2u64 } else { 1u64 }
+    let total_buckets = n_chunks * n_layers
     let eff_w = span / n_chunks.to_f32()
     let buckets: Vec<Vec<u32>> = []
-    for _ci in 0..n_chunks { buckets.push([]) }
+    for _ci in 0..total_buckets { buckets.push([]) }
     let t = 0u64
     while t + 2u64 < ni {
         let i0 = op.indices[t]
         let i1 = op.indices[t + 1u64]
         let i2 = op.indices[t + 2u64]
-        let cx = (op.vertices[i0.to_u64()].pos.x + op.vertices[i1.to_u64()].pos.x + op.vertices[i2.to_u64()].pos.x) * 0.3333333f32
+        let p0 = op.vertices[i0.to_u64()].pos
+        let p1 = op.vertices[i1.to_u64()].pos
+        let p2 = op.vertices[i2.to_u64()].pos
+        let cx = (p0.x + p1.x + p2.x) * 0.3333333f32
         let bi_raw = std.f32.floor((cx - min_x) / eff_w).to_i64()
         let bi = std.num.clamp(bi_raw, 0i64, (n_chunks - 1u64).to_i64()).to_u64()
-        buckets[bi].push(i0)
-        buckets[bi].push(i1)
-        buckets[bi].push(i2)
+        let layer: u64 = if has_split && std.f32.max(p0.z, std.f32.max(p1.z, p2.z)) < z_split { 1u64 } else { 0u64 }
+        let slot = layer * n_chunks + bi
+        buckets[slot].push(i0)
+        buckets[slot].push(i1)
+        buckets[slot].push(i2)
         t = t + 3u64
     }
     let stamp: Vec<i32> = Vec.filled(nv, -1i32)
     let remap: Vec<u32> = Vec.filled(nv, 0u32)
-    for ci in 0..n_chunks {
-        let blen = buckets[ci].len()
+    for slot in 0..total_buckets {
+        let blen = buckets[slot].len()
         if blen < 3u64 { continue }
-        let c_stamp = ci.to_i32()
+        let c_stamp = slot.to_i32()
         let c_verts: Vec<fletch_3d.Vertex3D> = []
         let c_indices: Vec<u32> = Vec.with_capacity(blen)
         let c_min_x = 1.0e20f32
         let c_max_x = -1.0e20f32
         let c_min_z = 1.0e20f32
         for k in 0..blen {
-            let orig_i = buckets[ci][k].to_u64()
+            let orig_i = buckets[slot][k].to_u64()
             if stamp[orig_i] != c_stamp {
                 stamp[orig_i] = c_stamp
                 let new_i = c_verts.len().to_u32()
@@ -97,9 +110,18 @@ priv fn build_opaque_chunks_gpu(op: view fletch_3d.Mesh3D, chunk_w: f32) -> Vec<
             c_indices.push(remap[orig_i])
         }
         let cm = fletch_3d.Mesh3D { vertices: move c_verts, indices: move c_indices }
-        out.push(OpaqueChunkGpu { gpu: fletch_3d.load_mesh_gpu(cm), min_x: c_min_x, max_x: c_max_x, min_z: c_min_z })
+        let casts_shadow = if has_split { slot < n_chunks } else { max_z_all >= z_split || !split_shadow_z }
+        out.push(OpaqueChunkGpu { gpu: fletch_3d.load_mesh_gpu(cm), min_x: c_min_x, max_x: c_max_x, min_z: c_min_z, casts_shadow })
     }
     out
+}
+
+priv fn build_opaque_chunks_gpu(op: view fletch_3d.Mesh3D, chunk_w: f32) -> Vec<OpaqueChunkGpu> needs { fletch_3d.Draw3D } {
+    build_opaque_chunks_gpu_split(op, chunk_w, false, -1.0e20f32)
+}
+
+priv fn first_opaque_chunk_gpu(chunks: view Vec<OpaqueChunkGpu>) -> fletch_core.GpuMeshId {
+    if chunks.len() > 0u64 { chunks[0].gpu } else { fletch_core.GpuMeshId.NONE }
 }
 
 /// Builds the complete smooth-shaded merged procedural kit for the stage's biome.
@@ -235,11 +257,13 @@ pub fn build_biome_kit_gpu_ex(stage: view StageVisualData, include_shared: bool)
     let op_verts = op.vertices.len()
     let ew_verts = em_warm.vertices.len()
     let ec_verts = em_cool.vertices.len()
-    let au_verts = aurora.vertices.len()
-    let opaque_chunks: Vec<OpaqueChunkGpu> = build_opaque_chunks_gpu(op, 24.0f32)
-    let emissive_warm_gpu = if ew_verts > 0u64 { fletch_3d.load_mesh_gpu(em_warm) } else { fletch_core.GpuMeshId.NONE }
-    let emissive_cool_gpu = if ec_verts > 0u64 { fletch_3d.load_mesh_gpu(em_cool) } else { fletch_core.GpuMeshId.NONE }
-    let aurora_gpu = if au_verts > 0u64 { fletch_3d.load_mesh_gpu(aurora) } else { fletch_core.GpuMeshId.NONE }
+    let opaque_chunks: Vec<OpaqueChunkGpu> = build_opaque_chunks_gpu_split(op, 24.0f32, should_cast_opaque_kit_shadow(stage.biome), -3.5f32)
+    let emissive_warm_chunks: Vec<OpaqueChunkGpu> = build_opaque_chunks_gpu(em_warm, 24.0f32)
+    let emissive_cool_chunks: Vec<OpaqueChunkGpu> = build_opaque_chunks_gpu(em_cool, 24.0f32)
+    let aurora_chunks: Vec<OpaqueChunkGpu> = build_opaque_chunks_gpu(aurora, 24.0f32)
+    let emissive_warm_gpu = first_opaque_chunk_gpu(emissive_warm_chunks)
+    let emissive_cool_gpu = first_opaque_chunk_gpu(emissive_cool_chunks)
+    let aurora_gpu = first_opaque_chunk_gpu(aurora_chunks)
     let fire_flame_gpu = if include_shared { fletch_3d.load_mesh_gpu(build_fire_flame_mesh()) } else { fletch_core.GpuMeshId.NONE }
     let goal_halo_gpu = if include_shared { fletch_3d.load_mesh_gpu(build_goal_halo_mesh()) } else { fletch_core.GpuMeshId.NONE }
     let motes_m = build_ambient_motes_mesh(stage, world_w3d)
@@ -271,7 +295,8 @@ pub fn build_biome_kit_gpu_ex(stage: view StageVisualData, include_shared: bool)
     let comet_seg_gpu = if include_shared { fletch_3d.load_mesh_gpu(build_comet_seg_mesh()) } else { fletch_core.GpuMeshId.NONE }
 
     BiomeKitGpu {
-        opaque_chunks, emissive_warm_gpu, emissive_cool_gpu, aurora_gpu, fire_flame_gpu, goal_halo_gpu, ambient_motes_gpu,
+        opaque_chunks, emissive_warm_chunks, emissive_cool_chunks, aurora_chunks,
+        emissive_warm_gpu, emissive_cool_gpu, aurora_gpu, fire_flame_gpu, goal_halo_gpu, ambient_motes_gpu,
         wonder_ribbons_gpu, wonder_ribbon_aqua_gpu, wonder_sunburst_gpu, wonder_seed_halo_gpu, bloom_ring_gpu, shadow_ring_gpu, enemy_shadow_gpu, spring_coil_gpu, spring_cap_gpu, platform_tile_gpu,
         pinwheel_rotor_gpu, wind_ribbon_gpu, orrery_rotor_gpu, bridge_rope_gpu, comet_seg_gpu, pinwheel_hubs, orrery_hubs,
         opaque_verts: op_verts, emissive_verts: ew_verts + ec_verts, extra_lights,

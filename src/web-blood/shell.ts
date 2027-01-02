@@ -125,7 +125,7 @@ const MAX_MESH_INDICES = 262144;
 const MAX_COMP_TEX_DESCS = 64;
 const MAX_COMP_TEX_DESCS_CAP = 512;
 const MAX_LEVEL_URL_BYTES = 524288;
-const INIT_COMP_TEX_BYTES = 2 * 1024 * 1024;
+const WARM_COMP_TEX_BYTES = 24 * 1024 * 1024;
 const INIT_SKIN_DESCS = 64;
 const INIT_SKIN_VERTS = 16384;
 const INIT_SKIN_PALS = 32;
@@ -496,16 +496,34 @@ function isPadButtonDown(gp: Gamepad, idx: number): boolean {
   return Boolean(b && (b.pressed || b.value > 0.5));
 }
 
+let connectedGamepadCount = -1;
+const EMPTY_GAMEPADS: Gamepad[] = [];
+const gamepadPollScratch: Gamepad[] = [];
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('gamepadconnected', () => {
+    connectedGamepadCount = Math.max(1, connectedGamepadCount + 1);
+  });
+  window.addEventListener('gamepaddisconnected', () => {
+    connectedGamepadCount = -1; // Re-probe once on next check to sync exact count
+  });
+}
+
 function getConnectedGamepads(): Gamepad[] {
-  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return [];
+  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return EMPTY_GAMEPADS;
+  if (connectedGamepadCount === 0) return EMPTY_GAMEPADS;
   const pads = navigator.getGamepads();
-  if (!pads) return [];
-  const out: Gamepad[] = [];
+  if (!pads) {
+    connectedGamepadCount = 0;
+    return EMPTY_GAMEPADS;
+  }
+  gamepadPollScratch.length = 0;
   for (let i = 0; i < pads.length; i += 1) {
     const p = pads[i];
-    if (p && p.connected) out.push(p);
+    if (p && p.connected) gamepadPollScratch.push(p);
   }
-  return out;
+  connectedGamepadCount = gamepadPollScratch.length;
+  return gamepadPollScratch.length === 0 ? EMPTY_GAMEPADS : gamepadPollScratch;
 }
 
 function getFirstConnectedGamepad(): Gamepad | null {
@@ -1000,12 +1018,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     if (url.endsWith('.gz') && res.body && typeof DecompressionStream === 'function') {
       const ce = (res.headers.get('content-encoding') || '').toLowerCase();
       if (!ce.includes('gzip')) {
-        try {
-          const decompressed = res.clone().body!.pipeThrough(new DecompressionStream('gzip'));
-          return await new Response(decompressed).arrayBuffer();
-        } catch {
-          // Fall through to magic-byte inspection below.
-        }
+        // Stream directly without res.clone() (avoids teeing the entire compressed payload in RAM).
+        const decompressed = res.body.pipeThrough(new DecompressionStream('gzip'));
+        return await new Response(decompressed).arrayBuffer();
       }
     }
     const buf = await res.arrayBuffer();
@@ -1026,29 +1041,20 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`Failed to fetch ${url} (${res.status})`);
     const ce = (res.headers.get('content-encoding') || '').toLowerCase();
+    const clen = Number(res.headers.get('content-length') || 0);
     if (
       url.endsWith('.gz') &&
       !ce.includes('gzip') &&
       res.body &&
       typeof DecompressionStream === 'function' &&
-      typeof TransformStream === 'function' &&
       typeof WebAssembly.instantiateStreaming === 'function'
     ) {
-      let rawBytes = 0;
-      const counter = new TransformStream<Uint8Array, Uint8Array>({
-        transform(chunk, ctrl) {
-          rawBytes += chunk.byteLength;
-          ctrl.enqueue(chunk);
-        },
-      });
-      try {
-        const stream = res.clone().body!.pipeThrough(new DecompressionStream('gzip')).pipeThrough(counter);
-        const wasmRes = new Response(stream, { headers: { 'Content-Type': 'application/wasm' } });
-        const { instance } = await WebAssembly.instantiateStreaming(wasmRes, {});
-        return { instance, rawBytes };
-      } catch {
-        // Fall through to buffered ArrayBuffer path.
-      }
+      // Pipe directly from native C++ DecompressionStream into WebAssembly.instantiateStreaming
+      // (no res.clone() tee buffer and no JS TransformStream chunk bounce on the main thread).
+      const stream = res.body.pipeThrough(new DecompressionStream('gzip'));
+      const wasmRes = new Response(stream, { headers: { 'Content-Type': 'application/wasm' } });
+      const { instance } = await WebAssembly.instantiateStreaming(wasmRes, {});
+      return { instance, rawBytes: clen > 0 ? clen : 0 };
     }
     const buf = await res.arrayBuffer();
     const u8 = new Uint8Array(buf);
@@ -1186,9 +1192,11 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let onGpuError: ((message: string) => void) | undefined;
     const initSize = computeSize();
 
-    // Parallel 4-track boot: Wasm streaming compile + campaign manifest + GPU init + World 1 assets (0 non-W1 assets).
+    // Parallel 5-track boot: Wasm streaming compile + campaign manifest + GPU init + World 1 assets + HudUI chunk.
+    const disableOverlay = opts.disableWasmUiOverlay ?? true;
     const wasmUrl = `${basePath}wasm/mango_web.wasm.gz`;
     const campUrl = `${basePath}data/campaign_stages.json.gz`;
+    const hudModPromise = !opts.startInStudio && disableOverlay ? import('../ui/hud') : null;
     const wasmInitPromise = instantiateMaybeGzippedWasm(wasmUrl);
     const campPromise = fetchMaybeGzipped(campUrl, campUrl);
     const rendererPromise = createM15WebRenderer({
@@ -1282,7 +1290,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       mcntView = new Uint32Array(buf, mcntBlk.p, 4);
       skinCntView = new Uint32Array(buf, skinCntBlk.p, 4);
     };
-    let ctbBlk = allocBlk(e, INIT_COMP_TEX_BYTES);
+    let ctbBlk: WasmBlock = { p: 0, bytes: 0 };
     let skinDescBlk = allocBlk(e, INIT_SKIN_DESCS * 16);
     let skinJointBlk = allocBlk(e, INIT_SKIN_VERTS * 4);
     let skinWeightBlk = allocBlk(e, INIT_SKIN_VERTS * 16);
@@ -1294,7 +1302,6 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     handle = e.mango_web_create(initSize.w, initSize.h, createFlags, initRenderer.compressedTexMask);
     if (!handle) throw new Error('mango_web_create returned 0');
     e.mango_web_set_epoch_ms?.(handle, Date.now());
-    const disableOverlay = opts.disableWasmUiOverlay ?? true;
     e.mango_web_set_ui_overlay(handle, disableOverlay ? 0 : 1);
 
     // Hydrate CloudSave v2 from localStorage and sync dual progress stores bidirectionally
@@ -1752,6 +1759,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const hidePopupSlot = (slot: PopupSlot) => {
       slot.active = false;
       slot.el.style.opacity = '0';
+      slot.el.style.visibility = 'hidden';
+      slot.el.style.willChange = 'auto';
       slot.el.style.transform = 'translate3d(-9999px,-9999px,0)';
     };
     const tickWorldPopups = (nowMs: number) => {
@@ -1792,15 +1801,21 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       for (let pi = 0; pi < POPUP_POOL_SIZE; pi++) {
         const el = document.createElement('div');
         el.style.cssText =
-          'position:absolute;left:0;top:0;letter-spacing:0.03em;white-space:nowrap;-webkit-text-stroke:1.5px rgba(24,14,10,0.92);paint-order:stroke fill;text-shadow:0 2px 0 rgba(24,14,10,0.95),0 5px 12px rgba(0,0,0,0.45);font-weight:900;line-height:1;font-family:system-ui,-apple-system,sans-serif;will-change:transform,opacity;contain:layout style;opacity:0;transform:translate3d(-9999px,-9999px,0);';
+          'position:absolute;left:0;top:0;letter-spacing:0.03em;white-space:nowrap;-webkit-text-stroke:1.5px rgba(24,14,10,0.92);paint-order:stroke fill;text-shadow:0 2px 0 rgba(24,14,10,0.95),0 5px 12px rgba(0,0,0,0.45);font-weight:900;line-height:1;font-family:system-ui,-apple-system,sans-serif;contain:layout style;visibility:hidden;opacity:0;transform:translate3d(-9999px,-9999px,0);';
         popupRoot.appendChild(el);
         popupPool.push({ el, active: false, startMs: 0, durMs: 950, tx: 0, ty: 0 });
       }
-      // Pre-warm bold stroked glyph rasterization at boot so first popup frame avoids raster spikes.
+      // Pre-warm bold stroked glyph rasterization for 1 paint frame, then hide slot 0 so no idle compositor layer lingers.
       if (popupPool.length > 0) {
         popupPool[0].el.textContent = '0123456789+-!ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+        popupPool[0].el.style.visibility = 'visible';
         popupPool[0].el.style.opacity = '0.001';
         popupPool[0].el.style.transform = 'translate3d(0,0,0)';
+        requestAnimationFrame(() => {
+          if (popupPool.length > 0 && !popupPool[0].active) {
+            hidePopupSlot(popupPool[0]);
+          }
+        });
       }
       document.body.appendChild(popupRoot);
     }
@@ -1852,6 +1867,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       slot.el.textContent = text;
       slot.el.style.color = color;
       slot.el.style.fontSize = `${Math.round(20 * scale)}px`;
+      slot.el.style.visibility = 'visible';
+      slot.el.style.willChange = 'transform,opacity';
       slot.el.style.opacity = '1';
       slot.el.style.transform = `translate3d(${tx}px,${ty}px,0) translate(-50%,-50%) scale(0.82)`;
     };
@@ -2205,7 +2222,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     }
 
     if (hudRoot) {
-      const { HudUI } = await import('../ui/hud');
+      const { HudUI } = await (hudModPromise ?? import('../ui/hud'));
       hudUi = new HudUI(hudRoot, {
         suppressWelcome: Boolean(shotParam || requestedStage || requestedLevel || requestedPack),
         isShotMode: Boolean(shotParam),
@@ -2711,28 +2728,36 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
     const syncCompTextures = () => {
       if (!renderer || !exportsObj) return;
-      for (let attempt = 0; attempt < 4; attempt += 1) {
-        const cnt = e.mango_web_export_compressed_textures(handle, ctdBlk.p, maxCompTexDescs, ctbBlk.p, ctbBlk.bytes) >>> 0;
-        if (cnt === 0xFFFFFFFF) {
-          if (maxCompTexDescs < MAX_COMP_TEX_DESCS_CAP) {
-            maxCompTexDescs = Math.min(MAX_COMP_TEX_DESCS_CAP, maxCompTexDescs * 2);
-            freeBlk(e, ctdBlk);
-            ctdBlk = allocBlk(e, maxCompTexDescs * 32);
+      // Allocate export scratch transiently at 24 MB initial capacity (avoids 2-3x Wasm memory.grow
+      // retry cycles on boot AND releases 24-40+ MB back to the Blood allocator after GPU upload).
+      let tempBlk = ctbBlk.p !== 0 ? ctbBlk : allocBlk(e, WARM_COMP_TEX_BYTES);
+      ctbBlk = { p: 0, bytes: 0 };
+      try {
+        for (let attempt = 0; attempt < 4; attempt += 1) {
+          const cnt = e.mango_web_export_compressed_textures(handle, ctdBlk.p, maxCompTexDescs, tempBlk.p, tempBlk.bytes) >>> 0;
+          if (cnt === 0xFFFFFFFF) {
+            if (maxCompTexDescs < MAX_COMP_TEX_DESCS_CAP) {
+              maxCompTexDescs = Math.min(MAX_COMP_TEX_DESCS_CAP, maxCompTexDescs * 2);
+              freeBlk(e, ctdBlk);
+              ctdBlk = allocBlk(e, maxCompTexDescs * 32);
+            }
+            const nextCap = Math.max(tempBlk.bytes + 12 * 1024 * 1024, Math.ceil(tempBlk.bytes * 1.5));
+            freeBlk(e, tempBlk);
+            tempBlk = allocBlk(e, nextCap);
+            continue;
           }
-          const nextCap = Math.max(ctbBlk.bytes + 8 * 1024 * 1024, Math.ceil(ctbBlk.bytes * 1.5));
-          freeBlk(e, ctbBlk);
-          ctbBlk = allocBlk(e, nextCap);
-          continue;
+          const descs = readM15CompressedTexDescs(e.memory, ctdBlk.p, cnt);
+          let maxEnd = 0;
+          for (const d of descs) maxEnd = Math.max(maxEnd, d.byteOffset + d.byteLen);
+          const bytes = new Uint8Array(e.memory.buffer, tempBlk.p, maxEnd);
+          renderer.syncCompressedTextures(descs, bytes);
+          qa.texSyncCount += 1;
+          return;
         }
-        const descs = readM15CompressedTexDescs(e.memory, ctdBlk.p, cnt);
-        let maxEnd = 0;
-        for (const d of descs) maxEnd = Math.max(maxEnd, d.byteOffset + d.byteLen);
-        const bytes = new Uint8Array(e.memory.buffer, ctbBlk.p, maxEnd);
-        renderer.syncCompressedTextures(descs, bytes);
-        qa.texSyncCount += 1;
-        return;
+        errors.push('compressed texture export exceeded buffer growth limit');
+      } finally {
+        freeBlk(e, tempBlk);
       }
-      errors.push('compressed texture export exceeded buffer growth limit');
     };
 
     const replaceCanvasForBackendSwitch = () => {
@@ -4120,7 +4145,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       if (exportsObj) {
         if (scratch) freeM15Scratch(exportsObj, scratch);
         freeBlk(exportsObj, ctdBlk);
-        freeBlk(exportsObj, ctbBlk);
+        if (ctbBlk.p !== 0) freeBlk(exportsObj, ctbBlk);
         freeBlk(exportsObj, ioBlk);
         freeBlk(exportsObj, mdescBlk);
         freeBlk(exportsObj, mvertsBlk);

@@ -112,15 +112,43 @@ export function drawContraptionsOverlay(
 ): void {
   const isVisible = (kind: EntityRef['kind']) =>
     opts.layerVisible ? opts.layerVisible[getEntityLayer(kind)] !== false : true;
+  const tracks = isVisible('track_rail') ? (level.tracks || []) : [];
+  const sensors = isVisible('sensor_zone') ? (level.sensors || []) : [];
+  const wires = (level.wires || []) as SignalWireData[];
+  const hasWireSources =
+    (level.p_switches?.length ?? 0) > 0 ||
+    (level.keys?.length ?? 0) > 0 ||
+    sensors.length > 0;
   const allRefs = listEntityRefs(level);
-  const uidMap = new Map<string, EntityRef>();
+  const riderRefs: Array<{ ref: EntityRef; parentUid: string }> = [];
+  let uidMap: Map<string, EntityRef> | null = wires.length > 0 ? new Map<string, EntityRef>() : null;
   for (let i = 0; i < allRefs.length; i++) {
     const r = allRefs[i];
-    const d = getEntityData(level, r) as { uid?: string } | null;
-    if (d?.uid) uidMap.set(d.uid, r);
+    const d = getEntityData(level, r) as { uid?: string; parentUid?: string } | null;
+    if (!d) continue;
+    if (d.parentUid && isVisible(r.kind)) {
+      riderRefs.push({ ref: r, parentUid: d.parentUid });
+      if (!uidMap) uidMap = new Map<string, EntityRef>();
+    }
+    if (uidMap && d.uid) uidMap.set(d.uid, r);
+  }
+  if (uidMap && wires.length === 0 && riderRefs.length > 0) {
+    for (let i = 0; i < allRefs.length; i++) {
+      const r = allRefs[i];
+      const d = getEntityData(level, r) as { uid?: string } | null;
+      if (d?.uid && !uidMap.has(d.uid)) uidMap.set(d.uid, r);
+    }
+  }
+  if (
+    tracks.length === 0 &&
+    sensors.length === 0 &&
+    wires.length === 0 &&
+    riderRefs.length === 0 &&
+    !hasWireSources
+  ) {
+    return;
   }
   // 1. Multi-node Track Rails
-  const tracks = isVisible('track_rail') ? (level.tracks || []) : [];
   for (let ti = 0; ti < tracks.length; ti++) {
     const tr = tracks[ti];
     const nodes = tr.nodes || [];
@@ -187,7 +215,6 @@ export function drawContraptionsOverlay(
     twilight_dusk: 'DUSK',
     alpenglow_sunset: 'SUNSET',
   };
-  const sensors = isVisible('sensor_zone') ? (level.sensors || []) : [];
   for (let si = 0; si < sensors.length; si++) {
     const s = sensors[si];
     const isSel = opts.selection.some((r) => r.kind === 'sensor_zone' && r.index === si);
@@ -221,51 +248,52 @@ export function drawContraptionsOverlay(
     ctx.restore();
   }
 
-  // 3. Rider parenting dashed gold tethers
-  for (let i = 0; i < allRefs.length; i++) {
-    const ref = allRefs[i];
-    if (!isVisible(ref.kind)) continue;
-    const data = getEntityData(level, ref) as { parentUid?: string } | null;
-    if (!data?.parentUid) continue;
-    const parentRef = uidMap.get(data.parentUid);
-    if (!parentRef || !isVisible(parentRef.kind)) continue;
-    const bChild = getEntityBoundsPx(level, ref);
-    const bParent = getEntityBoundsPx(level, parentRef);
-    if (!bChild || !bParent) continue;
+  // 3. Rider parenting dashed gold tethers (single batched stroke)
+  if (uidMap && riderRefs.length > 0) {
     ctx.save();
     ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
     ctx.lineWidth = 1.4;
     ctx.setLineDash([3, 3]);
     ctx.beginPath();
-    ctx.moveTo(bChild.x + bChild.w * 0.5, bChild.y + bChild.h * 0.5);
-    ctx.lineTo(bParent.x + bParent.w * 0.5, bParent.y + bParent.h * 0.5);
+    for (let i = 0; i < riderRefs.length; i++) {
+      const { ref, parentUid } = riderRefs[i];
+      const parentRef = uidMap.get(parentUid);
+      if (!parentRef || !isVisible(parentRef.kind)) continue;
+      const bChild = getEntityBoundsPx(level, ref);
+      const bParent = getEntityBoundsPx(level, parentRef);
+      if (!bChild || !bParent) continue;
+      ctx.moveTo(bChild.x + bChild.w * 0.5, bChild.y + bChild.h * 0.5);
+      ctx.lineTo(bParent.x + bParent.w * 0.5, bParent.y + bParent.h * 0.5);
+    }
     ctx.stroke();
     ctx.restore();
   }
 
   // 4. Signal Wires (glowing color-coded Beziers with directional chevrons)
-  for (const w of (level.wires || []) as SignalWireData[]) {
-    const fromRef = uidMap.get(w.fromUid);
-    const toRef = uidMap.get(w.toUid);
-    if (!fromRef || !toRef || !isVisible(fromRef.kind) || !isVisible(toRef.kind)) continue;
-    const fromB = getEntityBoundsPx(level, fromRef);
-    const toB = getEntityBoundsPx(level, toRef);
-    if (!fromB || !toB) continue;
-    const color = w.color || WIRE_ACTION_COLORS[w.action] || '#a78bfa';
-    drawBezierWithChevron(
-      ctx,
-      fromB.x + fromB.w + 7,
-      fromB.y + fromB.h * 0.5,
-      toB.x + toB.w * 0.5,
-      toB.y + toB.h * 0.5,
-      color,
-      opts.timeSec,
-      false,
-    );
+  if (uidMap && wires.length > 0) {
+    for (const w of wires) {
+      const fromRef = uidMap.get(w.fromUid);
+      const toRef = uidMap.get(w.toUid);
+      if (!fromRef || !toRef || !isVisible(fromRef.kind) || !isVisible(toRef.kind)) continue;
+      const fromB = getEntityBoundsPx(level, fromRef);
+      const toB = getEntityBoundsPx(level, toRef);
+      if (!fromB || !toB) continue;
+      const color = w.color || WIRE_ACTION_COLORS[w.action] || '#a78bfa';
+      drawBezierWithChevron(
+        ctx,
+        fromB.x + fromB.w + 7,
+        fromB.y + fromB.h * 0.5,
+        toB.x + toB.w * 0.5,
+        toB.y + toB.h * 0.5,
+        color,
+        opts.timeSec,
+        false,
+      );
+    }
   }
 
   // 5. Interactive output plugs on P-Switch / Key / Sensor Zone (skip when creator-locked or tiny zoom)
-  const showPlugs = !opts.isCreatorLocked && (opts.zoom ?? 1) >= 0.45;
+  const showPlugs = hasWireSources && !opts.isCreatorLocked && (opts.zoom ?? 1) >= 0.45;
   if (showPlugs) {
     for (let i = 0; i < allRefs.length; i++) {
       const ref = allRefs[i];

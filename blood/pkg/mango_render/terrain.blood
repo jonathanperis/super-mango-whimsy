@@ -941,11 +941,13 @@ pub struct TerrainGpuBuffers {
     pub plunge_foam_gpu: fletch_core.GpuMeshId
     pub contact_ao_gpu: fletch_core.GpuMeshId
     pub turf_chunks: Vec<TerrainChunkGpu>
+    pub turf_rear_chunks: Vec<TerrainChunkGpu>
     pub cliff_shadow_chunks: Vec<TerrainChunkGpu>
     pub cliff_rear_chunks: Vec<TerrainChunkGpu>
     pub water_chunks: Vec<TerrainChunkGpu>
     pub grass_shell_chunks: Vec<TerrainChunkGpu>
     pub flora_card_chunks: Vec<TerrainChunkGpu>
+    pub plunge_foam_chunks: Vec<TerrainChunkGpu>
     pub contact_ao_chunks: Vec<TerrainChunkGpu>
     pub backdrop_groups: Vec<PropInstanceGroup>
     pub foliage_groups: Vec<PropInstanceGroup>
@@ -963,11 +965,13 @@ pub fn TerrainGpuBuffers.empty() -> TerrainGpuBuffers {
         plunge_foam_gpu: fletch_core.GpuMeshId.NONE,
         contact_ao_gpu: fletch_core.GpuMeshId.NONE,
         turf_chunks: [],
+        turf_rear_chunks: [],
         cliff_shadow_chunks: [],
         cliff_rear_chunks: [],
         water_chunks: [],
         grass_shell_chunks: [],
         flora_card_chunks: [],
+        plunge_foam_chunks: [],
         contact_ao_chunks: [],
         backdrop_groups: [],
         foliage_groups: [],
@@ -995,66 +999,59 @@ priv fn upload_mesh_x_chunks(
     let span = std.f32.max(0.01f32, max_x - min_x)
     let raw_bins = (span / std.f32.max(4.0f32, chunk_w)).to_u64() + 1u64
     let n_bins: u64 = std.num.clamp(raw_bins, 1u64, 32u64)
+    if n_bins == 1u64 {
+        out.push(TerrainChunkGpu { gpu: fletch_3d.load_mesh_gpu(src), min_x, max_x })
+        return out
+    }
 
-    let tri_bin: Vec<u32> = []
-    let bin_counts: Vec<u32> = []
-    for _ in 0..n_bins { bin_counts.push(0u32) }
+    let buckets: Vec<Vec<u32>> = []
+    for _ in 0..n_bins { buckets.push([]) }
 
     let inv_w = 1.0f32 / std.f32.max(4.0f32, chunk_w)
     for ti in 0..n_tris {
         let base = ti * 3u64
-        let i0 = src.indices[base].to_u64()
-        let i1 = src.indices[base + 1u64].to_u64()
-        let i2 = src.indices[base + 2u64].to_u64()
-        if i0 >= n_verts || i1 >= n_verts || i2 >= n_verts {
-            tri_bin.push(0xFFFFFFFFu32)
-            continue
-        }
-        let p0 = src.vertices[i0].pos
-        let p1 = src.vertices[i1].pos
-        let p2 = src.vertices[i2].pos
-        let cx = (p0.x + p1.x + p2.x) * (1.0f32 / 3.0f32)
+        let i0_u = src.indices[base]
+        let i1_u = src.indices[base + 1u64]
+        let i2_u = src.indices[base + 2u64]
+        let i0 = i0_u.to_u64()
+        let i1 = i1_u.to_u64()
+        let i2 = i2_u.to_u64()
+        if i0 >= n_verts || i1 >= n_verts || i2 >= n_verts { continue }
+        let cx = (src.vertices[i0].pos.x + src.vertices[i1].pos.x + src.vertices[i2].pos.x) * (1.0f32 / 3.0f32)
         let bi_i = ((cx - min_x) * inv_w).to_i32()
         let bi: u64 = std.num.clamp(bi_i, 0i32, (n_bins - 1u64).to_i32()).to_u64()
-        tri_bin.push(bi.to_u32())
-        bin_counts[bi] = bin_counts[bi] + 1u32
+        buckets[bi].push(i0_u)
+        buckets[bi].push(i1_u)
+        buckets[bi].push(i2_u)
     }
 
-    let vmap: Vec<u32> = []
-    let vstamp: Vec<u32> = []
-    for _ in 0..n_verts {
-        vmap.push(0u32)
-        vstamp.push(0u32)
-    }
+    let vmap: Vec<u32> = Vec.filled(n_verts, 0u32)
+    let vstamp: Vec<u32> = Vec.filled(n_verts, 0u32)
 
     for bi in 0..n_bins {
-        if bin_counts[bi] == 0u32 { continue }
+        let blen = buckets[bi].len()
+        if blen < 3u64 { continue }
         let stamp = (bi + 1u64).to_u32()
-        let bi_u32 = bi.to_u32()
-        let cm = empty_mesh()
+        let c_verts: Vec<fletch_3d.Vertex3D> = []
+        let c_indices: Vec<u32> = Vec.with_capacity(blen)
         let cmin_x = 1000000.0f32
         let cmax_x = -1000000.0f32
-        for ti in 0..n_tris {
-            if tri_bin[ti] != bi_u32 { continue }
-            let base = ti * 3u64
-            for k in 0..3u64 {
-                let vi = src.indices[base + k].to_u64()
-                if vstamp[vi] != stamp {
-                    vstamp[vi] = stamp
-                    let mapped = cm.vertices.len().to_u32()
-                    vmap[vi] = mapped
-                    let v = src.vertices[vi]
-                    if v.pos.x < cmin_x { cmin_x = v.pos.x }
-                    if v.pos.x > cmax_x { cmax_x = v.pos.x }
-                    cm.vertices.push(v)
-                }
-                cm.indices.push(vmap[vi])
+        for k in 0..blen {
+            let vi = buckets[bi][k].to_u64()
+            if vstamp[vi] != stamp {
+                vstamp[vi] = stamp
+                let mapped = c_verts.len().to_u32()
+                vmap[vi] = mapped
+                let v = src.vertices[vi]
+                if v.pos.x < cmin_x { cmin_x = v.pos.x }
+                if v.pos.x > cmax_x { cmax_x = v.pos.x }
+                c_verts.push(v)
             }
+            c_indices.push(vmap[vi])
         }
-        if cm.vertices.len() > 0u64 && cm.indices.len() >= 3u64 {
-            let gpu = fletch_3d.load_mesh_gpu(cm)
-            out.push(TerrainChunkGpu { gpu, min_x: cmin_x, max_x: cmax_x })
-        }
+        let cm = fletch_3d.Mesh3D { vertices: move c_verts, indices: move c_indices }
+        let gpu = fletch_3d.load_mesh_gpu(cm)
+        out.push(TerrainChunkGpu { gpu, min_x: cmin_x, max_x: cmax_x })
     }
     out
 }
@@ -1476,6 +1473,7 @@ priv fn build_stage_terrain_gpu_impl(
     }
     sort_f32_asc(mut gap_xs)
 
+    let turf_rear_acc = empty_mesh()
     let backdrop_groups: Vec<PropInstanceGroup> = []
     let foliage_groups: Vec<PropInstanceGroup> = []
     let foreground_groups: Vec<PropInstanceGroup> = []
@@ -1504,7 +1502,7 @@ priv fn build_stage_terrain_gpu_impl(
                 if rx1 - rx0 >= 0.8f32 {
                     let ta_cap = build_sculpted_cap_styled(rx0, rx1, tier_a_top_y, TIER_A_Z_CENTER, TIER_A_SCALE_Z, 0.04f32, 0.18f32, 0.86f32, 0.44f32, 1.20f32, span_seed + 1400i32, style, palette.turf_tint)
                     let ta_cliff = build_sculpted_cliff_kind(rx0, rx1, tier_a_top_y, -2.44f32, tier_a_top_y - 0.5f32, TIER_A_Z_CENTER, TIER_A_SCALE_Z, 0.18f32, .Rear, 0.46f32, 1.20f32, span_seed + 1400i32, biome_id)
-                    append_mesh(mut turf_acc, ta_cap)
+                    append_mesh(mut turf_rear_acc, ta_cap)
                     append_mesh(mut cliff_rear_acc, ta_cliff)
                     if is_meadow || biome_id == "canopy_glade" || is_skyway {
                         let tx_a = rx0 + 0.55f32
@@ -1642,7 +1640,7 @@ priv fn build_stage_terrain_gpu_impl(
             if rx1 - rx0 >= 0.8f32 {
                 let ta_cap = build_sculpted_cap_styled(rx0, rx1, tier_a_top_y, TIER_A_Z_CENTER, TIER_A_SCALE_Z, 0.04f32, 0.18f32, 0.86f32, 0.44f32, 1.20f32, span_seed + 1400i32, style, palette.turf_tint)
                 let ta_cliff = build_sculpted_cliff_kind(rx0, rx1, tier_a_top_y, -2.44f32, tier_a_top_y - 0.5f32, TIER_A_Z_CENTER, TIER_A_SCALE_Z, 0.18f32, .Rear, 0.46f32, 1.20f32, span_seed + 1400i32, biome_id)
-                append_mesh(mut turf_acc, ta_cap)
+                append_mesh(mut turf_rear_acc, ta_cap)
                 append_mesh(mut cliff_rear_acc, ta_cliff)
                 if is_meadow || biome_id == "canopy_glade" || is_skyway {
                     let tx_a = rx0 + 0.55f32
@@ -1796,8 +1794,8 @@ priv fn build_stage_terrain_gpu_impl(
             let iseed = 521i32 + ii * 31i32
             let icap = build_sculpted_cap_styled(ix - iw * 0.5f32, ix + iw * 0.5f32, iy, iz, 0.74f32, 0.06f32, 0.26f32, 0.84f32, 0.30f32, 0.38f32, iseed, style, palette.turf_tint)
             let ibowl = build_sculpted_cliff_kind(ix - iw * 0.5f32, ix + iw * 0.5f32, iy, iy - 0.86f32, iy - 0.86f32, iz, 0.74f32, 0.22f32, .Island, 0.34f32, 0.42f32, iseed, biome_id)
-            append_mesh(mut turf_acc, icap)
-            append_mesh(mut cliff_acc, ibowl)
+            append_mesh(mut turf_rear_acc, icap)
+            append_mesh(mut cliff_rear_acc, ibowl)
             let prop_tint = if is_meadow { fletch_core.WHITE } else { palette.hill_tint }
             let ts = 0.78f32
             add_prop(mut foliage_groups, "tree_round_canopy", compose_trs(ix - 0.24f32, iy, iz, hash_unit(521i32, ii, 17i32) * 6.28318f32, ts, ts, ts), prop_tint)
@@ -2153,16 +2151,19 @@ priv fn build_stage_terrain_gpu_impl(
     }
 
     turf_acc.compute_tangents()
+    turf_rear_acc.compute_tangents()
     cliff_acc.compute_tangents()
     cliff_rear_acc.compute_tangents()
     let turf_chunks = upload_mesh_x_chunks(turf_acc, 16.0f32)
+    let turf_rear_chunks = upload_mesh_x_chunks(turf_rear_acc, 16.0f32)
     let cliff_shadow_chunks = upload_mesh_x_chunks(cliff_acc, 16.0f32)
     let cliff_rear_chunks = upload_mesh_x_chunks(cliff_rear_acc, 16.0f32)
     let water_chunks = upload_mesh_x_chunks(water_acc, 24.0f32)
     let grass_shell_chunks = upload_mesh_x_chunks(grass_shells_acc, 16.0f32)
     let flora_card_chunks = upload_mesh_x_chunks(flora_cards_acc, 16.0f32)
+    let plunge_foam_chunks = upload_mesh_x_chunks(plunge_foam_acc, 16.0f32)
     let contact_ao_chunks = upload_mesh_x_chunks(contact_ao_acc, 16.0f32)
-    let plunge_foam_gpu = if plunge_foam_acc.vertices.len() > 0u64 { fletch_3d.load_mesh_gpu(plunge_foam_acc) } else { fletch_core.GpuMeshId.NONE }
+    let plunge_foam_gpu = first_chunk_gpu(plunge_foam_chunks)
 
     let turf_mesh_gpu = first_chunk_gpu(turf_chunks)
     let cliff_mesh_gpu = first_chunk_gpu(cliff_shadow_chunks)
@@ -2180,11 +2181,13 @@ priv fn build_stage_terrain_gpu_impl(
         plunge_foam_gpu,
         contact_ao_gpu,
         turf_chunks,
+        turf_rear_chunks,
         cliff_shadow_chunks,
         cliff_rear_chunks,
         water_chunks,
         grass_shell_chunks,
         flora_card_chunks,
+        plunge_foam_chunks,
         contact_ao_chunks,
         backdrop_groups,
         foliage_groups,
@@ -2195,22 +2198,21 @@ priv fn build_stage_terrain_gpu_impl(
 
 pub fn TerrainGpuBuffers.unload(mut buf: TerrainGpuBuffers) needs { fletch_3d.Draw3D } {
     unload_terrain_chunks(mut buf.turf_chunks)
+    unload_terrain_chunks(mut buf.turf_rear_chunks)
     unload_terrain_chunks(mut buf.cliff_shadow_chunks)
     unload_terrain_chunks(mut buf.cliff_rear_chunks)
     unload_terrain_chunks(mut buf.water_chunks)
     unload_terrain_chunks(mut buf.grass_shell_chunks)
     unload_terrain_chunks(mut buf.flora_card_chunks)
+    unload_terrain_chunks(mut buf.plunge_foam_chunks)
     unload_terrain_chunks(mut buf.contact_ao_chunks)
     buf.turf_mesh_gpu = fletch_core.GpuMeshId.NONE
     buf.cliff_mesh_gpu = fletch_core.GpuMeshId.NONE
     buf.water_mesh_gpu = fletch_core.GpuMeshId.NONE
     buf.grass_shells_gpu = fletch_core.GpuMeshId.NONE
     buf.flora_cards_gpu = fletch_core.GpuMeshId.NONE
+    buf.plunge_foam_gpu = fletch_core.GpuMeshId.NONE
     buf.contact_ao_gpu = fletch_core.GpuMeshId.NONE
-    if !buf.plunge_foam_gpu.is_none() {
-        let _ = fletch_3d.unload_mesh_gpu(buf.plunge_foam_gpu)
-        buf.plunge_foam_gpu = fletch_core.GpuMeshId.NONE
-    }
     buf.backdrop_groups.clear()
     buf.foliage_groups.clear()
     buf.foreground_groups.clear()

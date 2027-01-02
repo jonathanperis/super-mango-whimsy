@@ -263,10 +263,12 @@ export class BloodWebAudio {
   private sfxGain: GainNode | null = null;
   private ambienceGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
-  private wfLoop: { src: AudioBufferSourceNode; filter: BiquadFilterNode | null; lowpass: BiquadFilterNode | null; gain: GainNode; panner: StereoPannerNode | null; lastActiveAt: number } | null = null;
-  private sawLoop: { src: AudioBufferSourceNode; filter: BiquadFilterNode | null; lowpass: BiquadFilterNode | null; gain: GainNode; panner: StereoPannerNode | null; lastActiveAt: number } | null = null;
+  private wfLoop: { src: AudioBufferSourceNode; filter: BiquadFilterNode | null; lowpass: BiquadFilterNode | null; gain: GainNode; panner: StereoPannerNode | null; lastActiveAt: number; lastInten: number; lastPan: number; fadingOut: boolean } | null = null;
+  private sawLoop: { src: AudioBufferSourceNode; filter: BiquadFilterNode | null; lowpass: BiquadFilterNode | null; gain: GainNode; panner: StereoPannerNode | null; lastActiveAt: number; lastInten: number; lastPan: number; fadingOut: boolean } | null = null;
+  private pannerBank: Array<StereoPannerNode | null> = [];
   private sfxBuffers = new Map<string, AudioBuffer>();
   private musicCache = new Map<string, AudioBuffer>();
+  private musicBiomeLru: number[] = [];
   private activeStems: Array<{ src: AudioBufferSourceNode; gain: GainNode }> = [];
   private activeAmbience: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private activeBiome = -1;
@@ -459,6 +461,22 @@ export class BloodWebAudio {
     this.sfxGain = ctx.createGain();
     this.sfxGain.gain.value = this.volumes.sfx;
     this.sfxGain.connect(busDest);
+
+    // Pre-allocate a 9-bucket quantized stereo panner bank (-0.8..+0.8 in 0.2 steps)
+    // so per-SFX playback creates zero transient StereoPannerNode instances.
+    this.pannerBank = [];
+    if (typeof ctx.createStereoPanner === 'function') {
+      for (let i = 0; i < 9; i += 1) {
+        if (i === 4) {
+          this.pannerBank.push(null);
+          continue;
+        }
+        const p = ctx.createStereoPanner();
+        p.pan.value = (i - 4) * 0.2;
+        p.connect(this.sfxGain);
+        this.pannerBank.push(p);
+      }
+    }
 
     this.ambienceGain = ctx.createGain();
     this.ambienceGain.gain.value = this.effectiveAmbienceGain();
@@ -744,17 +762,41 @@ export class BloodWebAudio {
     return true;
   }
 
-  private async fetchBuffer(url: string): Promise<AudioBuffer | null> {
+  private resolveAssetUrl(url: string): string {
+    return url.startsWith('./') ? `${this.basePath}${url.slice(2)}` : `${this.basePath}${url}`;
+  }
+
+  private evictMusicCacheLru(keepBiome: number): void {
+    const idx = this.musicBiomeLru.indexOf(keepBiome);
+    if (idx !== -1) this.musicBiomeLru.splice(idx, 1);
+    this.musicBiomeLru.push(keepBiome);
+    // Keep at most 2 decoded biomes in PCM RAM (current + 1 recent biome) to cap memory at ~35 MB.
+    while (this.musicBiomeLru.length > 2) {
+      const oldest = this.musicBiomeLru.shift();
+      if (oldest === undefined || oldest === keepBiome || oldest === this.activeBiome) continue;
+      const track = BIOME_TRACKS[oldest];
+      if (!track) continue;
+      const [stems, ambUrl] = track;
+      for (let i = 0; i < stems.length; i += 1) {
+        this.musicCache.delete(this.resolveAssetUrl(stems[i]));
+      }
+      this.musicCache.delete(this.resolveAssetUrl(ambUrl));
+    }
+  }
+
+  private async fetchBuffer(url: string, cacheInMusic = true): Promise<AudioBuffer | null> {
     if (!this.ctx) return null;
-    const resolved = url.startsWith('./') ? `${this.basePath}${url.slice(2)}` : `${this.basePath}${url}`;
-    const hit = this.musicCache.get(resolved);
-    if (hit) return hit;
+    const resolved = this.resolveAssetUrl(url);
+    if (cacheInMusic) {
+      const hit = this.musicCache.get(resolved);
+      if (hit) return hit;
+    }
     try {
       const res = await fetch(resolved);
       if (!res.ok) return null;
       const arr = await res.arrayBuffer();
       const buf = await this.ctx.decodeAudioData(arr);
-      this.musicCache.set(resolved, buf);
+      if (cacheInMusic) this.musicCache.set(resolved, buf);
       return buf;
     } catch {
       return null;
@@ -771,7 +813,8 @@ export class BloodWebAudio {
         const batch = SFX_ASSET_FILES.slice(i, i + batchSize);
         await Promise.all(
           batch.map(async ([key, url]) => {
-            const buf = await this.fetchBuffer(url);
+            if (this.sfxBuffers.has(key)) return;
+            const buf = await this.fetchBuffer(url, false);
             if (buf) this.sfxBuffers.set(key, buf);
           }),
         );
@@ -869,6 +912,7 @@ export class BloodWebAudio {
       }
       this.biomeRetryAt.delete(idx);
       this.activeBiome = idx;
+      this.evictMusicCacheLru(idx);
     } finally {
       if (this.loadingBiome === idx) this.loadingBiome = -1;
     }
@@ -1028,14 +1072,12 @@ export class BloodWebAudio {
   }
 
   private getDestNode(pan: number): { dest: AudioNode; panner: StereoPannerNode | null } {
-    const ctx = this.ctx;
     const base = this.sfxGain;
-    if (!ctx || !base) return { dest: base as unknown as AudioNode, panner: null };
-    if (Math.abs(pan) > 0.01 && typeof ctx.createStereoPanner === 'function') {
-      const p = ctx.createStereoPanner();
-      p.pan.value = clamp(pan, -0.85, 0.85);
-      p.connect(base);
-      return { dest: p, panner: p };
+    if (!base) return { dest: base as unknown as AudioNode, panner: null };
+    if (Math.abs(pan) > 0.05 && this.pannerBank.length === 9) {
+      const bucket = clamp(Math.round(clamp(pan, -0.8, 0.8) * 5) + 4, 0, 8);
+      const p = this.pannerBank[bucket];
+      if (p) return { dest: p, panner: p };
     }
     return { dest: base, panner: null };
   }
@@ -1075,6 +1117,10 @@ export class BloodWebAudio {
     g.gain.value = opts.gain ?? 0.65;
     src.connect(g);
     g.connect(dest);
+    src.onended = () => {
+      try { src.disconnect(); } catch {}
+      try { g.disconnect(); } catch {}
+    };
     const startAt = opts.delay && opts.delay > 0 ? ctx.currentTime + opts.delay : ctx.currentTime;
     src.start(startAt);
     return true;
@@ -1096,6 +1142,10 @@ export class BloodWebAudio {
       gain.gain.exponentialRampToValueAtTime(0.0006, t + durSec);
       osc.connect(gain);
       gain.connect(dest);
+      osc.onended = () => {
+        try { osc.disconnect(); } catch {}
+        try { gain.disconnect(); } catch {}
+      };
       osc.start(t);
       osc.stop(t + durSec + 0.02);
     }
@@ -1374,9 +1424,13 @@ export class BloodWebAudio {
     const now = ctx.currentTime;
     if (this.muted || ctx.state !== 'running' || !bus || inten <= 0.01) {
       if (cur) {
-        try {
-          cur.gain.gain.setTargetAtTime(0.0001, now, 0.09);
-        } catch {}
+        if (!cur.fadingOut) {
+          cur.fadingOut = true;
+          cur.lastInten = 0;
+          try {
+            cur.gain.gain.setTargetAtTime(0.0001, now, 0.09);
+          } catch {}
+        }
         if (now - cur.lastActiveAt > 2.2) {
           this.stopSingleLoop(cur);
           if (kind === 'waterfall') this.wfLoop = null;
@@ -1427,17 +1481,27 @@ export class BloodWebAudio {
         gain.connect(bus);
       }
       src.start(now);
-      loop = { src, filter, lowpass, gain, panner, lastActiveAt: now };
+      loop = { src, filter, lowpass, gain, panner, lastActiveAt: now, lastInten: -1, lastPan: 99, fadingOut: false };
       if (kind === 'waterfall') this.wfLoop = loop;
       else this.sawLoop = loop;
     }
     loop.lastActiveAt = now;
+    const intenDelta = Math.abs(inten - loop.lastInten);
+    const panDelta = Math.abs(clampedPan - loop.lastPan);
+    if (!loop.fadingOut && intenDelta <= 0.005 && panDelta <= 0.005) return;
+    loop.fadingOut = false;
     const peak = kind === 'waterfall' ? 0.22 : 0.34;
     try {
-      loop.gain.gain.setTargetAtTime(inten * inten * peak, now, kind === 'waterfall' ? 0.09 : 0.05);
-      if (loop.filter) loop.filter.frequency.setTargetAtTime(560 + inten * 460, now, 0.11);
-      if (loop.lowpass) loop.lowpass.frequency.setTargetAtTime(1600 + inten * 1500, now, 0.11);
-      if (loop.panner) loop.panner.pan.setTargetAtTime(clampedPan, now, 0.05);
+      if (intenDelta > 0.005 || loop.lastInten < 0) {
+        loop.lastInten = inten;
+        loop.gain.gain.setTargetAtTime(inten * inten * peak, now, kind === 'waterfall' ? 0.09 : 0.05);
+        if (loop.filter) loop.filter.frequency.setTargetAtTime(560 + inten * 460, now, 0.11);
+        if (loop.lowpass) loop.lowpass.frequency.setTargetAtTime(1600 + inten * 1500, now, 0.11);
+      }
+      if (loop.panner && panDelta > 0.005) {
+        loop.lastPan = clampedPan;
+        loop.panner.pan.setTargetAtTime(clampedPan, now, 0.05);
+      }
     } catch {}
   }
 
@@ -1753,6 +1817,13 @@ export class BloodWebAudio {
     this.onMuteChange = null;
     this.stopMusic();
     this.stopProximityLoops();
+    for (let i = 0; i < this.pannerBank.length; i += 1) {
+      try { this.pannerBank[i]?.disconnect(); } catch {}
+    }
+    this.pannerBank = [];
+    this.musicCache.clear();
+    this.musicBiomeLru.length = 0;
+    this.sfxBuffers.clear();
     void this.duckRestoreAt;
     void this.limiter;
     void this.compressor;

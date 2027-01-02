@@ -142,11 +142,11 @@ function initHero(): void {
     window.addEventListener(
       'scroll',
       () => {
-        if (ticking) return;
+        if (!heroInViewport || ticking) return;
         ticking = true;
         requestAnimationFrame(() => {
           ticking = false;
-          diorama.setScroll(window.scrollY);
+          if (heroInViewport) diorama.setScroll(window.scrollY);
         });
       },
       { passive: true },

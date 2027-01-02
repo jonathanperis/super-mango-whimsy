@@ -223,12 +223,12 @@ pub fn MangoPoseDriver.to_pose(d: MangoPoseDriver, x_px: f64, y_px: f64, facing_
 
 priv fn hero_quat_from_pose(pose: MangoVisualPose) -> math.Quat {
     if pose.use_custom_rot {
-        math.Quat.from_axis_angle(math.Vec3.Y, pose.yaw_rad)
-            .mul(math.Quat.from_axis_angle(math.Vec3.Z, pose.roll_rad))
-            .mul(math.Quat.from_axis_angle(math.Vec3.X, pose.pitch_rad))
+        math.Quat.from_rotation_y(pose.yaw_rad)
+            .mul(math.Quat.from_rotation_z(pose.roll_rad))
+            .mul(math.Quat.from_rotation_x(pose.pitch_rad))
     } else {
         let hero_yaw = if pose.facing_right { -0.86f32 } else { -2.2815926f32 }
-        math.Quat.from_axis_angle(math.Vec3.Y, hero_yaw)
+        math.Quat.from_rotation_y(hero_yaw)
     }
 }
 
@@ -387,9 +387,10 @@ pub fn update_mango_animation_and_morphs(
     } else {
         0.11f32
     }
-    let _ = bank.crossfade_skinned_clip("mango", desired, fade, looping, time_scale)
-
     let m = eval_mango_morph_goals(rep, desired, sprint)
-    bank.set_skinned_morphs_7("mango", m)
+    if bank.find_skinned_idx("mango") is .Some(idx) {
+        let _ = bank.skinned[idx].crossfade_clip_by_name(desired, fade, looping, time_scale)
+        bank.skinned[idx].set_morph_targets_7(m)
+    }
 }
 

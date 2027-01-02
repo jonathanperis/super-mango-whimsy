@@ -403,63 +403,112 @@ function normalizeUniqueIds(items?: Array<{ id?: number }> | null): void {
   }
 }
 
+const LIST_ENTITY_SIMPLE_KINDS: ReadonlyArray<readonly [EntityKind, keyof LevelData]> = [
+  ['bridge', 'bridges'],
+  ['vine', 'vines'],
+  ['ladder', 'ladders'],
+  ['rope', 'ropes'],
+  ['float_platform', 'float_platforms'],
+  ['bouncepad_small', 'bouncepads_small'],
+  ['bouncepad_medium', 'bouncepads_medium'],
+  ['bouncepad_high', 'bouncepads_high'],
+  ['checkpoint', 'checkpoints'],
+  ['blue_flame', 'blue_flames'],
+  ['fire_flame', 'fire_flames'],
+  ['spike_row', 'spike_rows'],
+  ['spike_platform', 'spike_platforms'],
+  ['axe_trap', 'axe_traps'],
+  ['circular_saw', 'circular_saws'],
+  ['spike_block', 'spike_blocks'],
+  ['spider', 'spiders'],
+  ['jumping_spider', 'jumping_spiders'],
+  ['bird', 'birds'],
+  ['faster_bird', 'faster_birds'],
+  ['fish', 'fish'],
+  ['faster_fish', 'faster_fish'],
+  ['coin', 'coins'],
+  ['star_yellow', 'star_yellows'],
+  ['star_green', 'star_greens'],
+  ['star_red', 'star_reds'],
+  ['secret_stash', 'secret_stashes'],
+  ['sensor_zone', 'sensors'],
+  ['wonder_bud', 'wonder_buds'],
+  ['p_switch', 'p_switches'],
+  ['wonder_coin', 'wonder_coins'],
+  ['key', 'keys'],
+];
+
+/** O(1)-allocation count of all entity refs in `level`. */
+export function countEntityRefs(level: LevelData): number {
+  let count = 1; // player_start
+  if (level.last_star) count += 1;
+  if (level.wonder_flower) count += 1;
+  if (level.wonder_seed) count += 1;
+  if (Array.isArray(level.floor_gaps)) count += level.floor_gaps.length;
+  if (Array.isArray(level.rails)) count += level.rails.length;
+  if (Array.isArray(level.tracks)) count += level.tracks.length;
+  if (Array.isArray(level.platforms)) count += level.platforms.length;
+  for (let i = 0; i < LIST_ENTITY_SIMPLE_KINDS.length; i += 1) {
+    const arr = level[LIST_ENTITY_SIMPLE_KINDS[i][1]];
+    if (Array.isArray(arr)) count += arr.length;
+  }
+  return count;
+}
+
+/**
+ * Emits all entity refs strictly in ascending `RENDER_Z_ORDER` kind order so
+ * 2D rendering iterates forward and hit-testing iterates backward with zero sorting.
+ */
 export function listEntityRefs(level: LevelData): EntityRef[] {
   const refs: EntityRef[] = [];
-  refs.push({ kind: 'player_start', index: 0 });
-  if (level.last_star) refs.push({ kind: 'last_star', index: 0 });
-  if (level.wonder_flower) refs.push({ kind: 'wonder_flower', index: 0 });
-  if (level.wonder_seed) refs.push({ kind: 'wonder_seed', index: 0 });
 
-  (level.floor_gaps || []).forEach((_, index) => refs.push({ kind: 'floor_gap', index }));
-  (level.platforms || []).forEach((p, index) =>
-    refs.push({ kind: isTerracePlatform(p) ? 'platform_terrace' : 'platform_pillar', index }),
-  );
+  // Z=1: floor_gap
+  const floorGaps = level.floor_gaps;
+  if (Array.isArray(floorGaps)) {
+    for (let index = 0; index < floorGaps.length; index++) refs.push({ kind: 'floor_gap', index });
+  }
+  // Z=2: rail, track_rail
+  const rails = level.rails;
+  if (Array.isArray(rails)) {
+    for (let index = 0; index < rails.length; index++) refs.push({ kind: 'rail', index });
+  }
+  const tracks = level.tracks;
+  if (Array.isArray(tracks)) {
+    for (let index = 0; index < tracks.length; index++) refs.push({ kind: 'track_rail', index });
+  }
+  // Z=3 (platform_pillar), then Z=4 (platform_terrace)
+  const platforms = level.platforms;
+  if (Array.isArray(platforms) && platforms.length > 0) {
+    const terraceIndices: number[] = [];
+    for (let index = 0; index < platforms.length; index++) {
+      if (isTerracePlatform(platforms[index])) {
+        terraceIndices.push(index);
+      } else {
+        refs.push({ kind: 'platform_pillar', index });
+      }
+    }
+    for (let i = 0; i < terraceIndices.length; i++) {
+      refs.push({ kind: 'platform_terrace', index: terraceIndices[i] });
+    }
+  }
 
-  const simpleArrayKinds: Array<[EntityKind, keyof LevelData]> = [
-    ['bridge', 'bridges'],
-    ['float_platform', 'float_platforms'],
-    ['rail', 'rails'],
-    ['bouncepad_small', 'bouncepads_small'],
-    ['bouncepad_medium', 'bouncepads_medium'],
-    ['bouncepad_high', 'bouncepads_high'],
-    ['vine', 'vines'],
-    ['ladder', 'ladders'],
-    ['rope', 'ropes'],
-    ['spider', 'spiders'],
-    ['jumping_spider', 'jumping_spiders'],
-    ['bird', 'birds'],
-    ['faster_bird', 'faster_birds'],
-    ['fish', 'fish'],
-    ['faster_fish', 'faster_fish'],
-    ['axe_trap', 'axe_traps'],
-    ['circular_saw', 'circular_saws'],
-    ['spike_row', 'spike_rows'],
-    ['spike_platform', 'spike_platforms'],
-    ['spike_block', 'spike_blocks'],
-    ['blue_flame', 'blue_flames'],
-    ['fire_flame', 'fire_flames'],
-    ['coin', 'coins'],
-    ['star_yellow', 'star_yellows'],
-    ['star_green', 'star_greens'],
-    ['star_red', 'star_reds'],
-    ['checkpoint', 'checkpoints'],
-    ['wonder_coin', 'wonder_coins'],
-    ['wonder_bud', 'wonder_buds'],
-    ['secret_stash', 'secret_stashes'],
-    ['key', 'keys'],
-    ['p_switch', 'p_switches'],
-    ['track_rail', 'tracks'],
-    ['sensor_zone', 'sensors'],
-  ];
-
-  for (const [kind, key] of simpleArrayKinds) {
-    const arr = level[key];
+  // Z=5..21: simple array kinds in ascending RENDER_Z_ORDER
+  for (let i = 0; i < LIST_ENTITY_SIMPLE_KINDS.length; i++) {
+    const kind = LIST_ENTITY_SIMPLE_KINDS[i][0];
+    const arr = level[LIST_ENTITY_SIMPLE_KINDS[i][1]];
     if (Array.isArray(arr)) {
       for (let index = 0; index < arr.length; index++) {
         refs.push({ kind, index });
       }
     }
   }
+
+  // Z=22..24: top-layer singletons
+  if (level.wonder_flower) refs.push({ kind: 'wonder_flower', index: 0 });
+  if (level.wonder_seed) refs.push({ kind: 'wonder_seed', index: 0 });
+  refs.push({ kind: 'player_start', index: 0 });
+  if (level.last_star) refs.push({ kind: 'last_star', index: 0 });
+
   return refs;
 }
 
@@ -1384,7 +1433,7 @@ export class EditorStore {
     return {
       label: label.trim() || 'Edit Course',
       timestampMs: Date.now(),
-      entityCount: listEntityRefs(level).length,
+      entityCount: countEntityRefs(level),
     };
   }
 
@@ -1394,7 +1443,7 @@ export class EditorStore {
       return {
         label: fallbackLabel,
         timestampMs: Date.now(),
-        entityCount: listEntityRefs(parsed).length,
+        entityCount: countEntityRefs(parsed),
       };
     } catch {
       return {
@@ -2703,8 +2752,15 @@ export class EditorStore {
 
   setSelection(refs: EntityRef[]): void {
     if (this._creatorLocked) return;
+    const prev = this.selection;
     this.selection = refs;
     this._sanitizeSelection();
+    if (
+      prev.length === this.selection.length &&
+      prev.every((r, i) => sameRef(r, this.selection[i]))
+    ) {
+      return;
+    }
     this._notify();
   }
 
@@ -3116,6 +3172,7 @@ export class EditorStore {
   }
 
   runValidationNow(): { issues: ValidationIssue[]; resolvedPreview: LevelData; scoreLabel: string } {
+    this.analytics = computeCourseAnalytics(this.level);
     this.validation = this._evaluateValidation();
     this._notify();
     return this.validation;
@@ -3631,8 +3688,8 @@ export class EditorStore {
       });
     }
 
-    // 2. Coin & Collectible Richness
-    const a = computeCourseAnalytics(this.level);
+    // 2. Coin & Collectible Richness (reuse cached analytics instead of recomputing full scan)
+    const a = this.analytics;
     if (a.totalCoins === 0) {
       report.push({
         status: 'warn',

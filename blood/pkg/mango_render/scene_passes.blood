@@ -65,7 +65,7 @@ priv fn draw_prop_groups_culled_filtered(
             for ii in 0..g.instances.len() {
                 let src = g.instances[ii]
                 let ix = src.model_w[0]
-                if ix >= lo && ix <= hi {
+                if ix >= lo && ix <= hi && src.model_w[2] >= -4.2f32 {
                     vis.push(src)
                 }
             }
@@ -105,7 +105,7 @@ priv fn draw_prop_groups_shadow_culled(
             for ii in 0..g.instances.len() {
                 let src = g.instances[ii]
                 let ix = src.model_w[0]
-                if ix >= lo && ix <= hi {
+                if ix >= lo && ix <= hi && src.model_w[2] >= -4.2f32 {
                     vis.push(src)
                 }
             }
@@ -150,27 +150,29 @@ priv fn draw_backdrop_groups_culled_ex(
             for ii in 0..g.instances.len() {
                 let src = g.instances[ii]
                 let ix = src.model_w[0]
-                let iy = src.model_w[1]
-                let mx = src.model_x
-                let my = src.model_y
-                let mz = src.model_z
                 if is_cloud {
                     let min_c = -6.0f32
                     let shifted = ix + cloud_drift_x
                     let rel = shifted - min_c
                     let wrapped = rel - std.f32.floor(rel / cloud_span_w) * cloud_span_w
                     ix = min_c + wrapped
-                    let dy_c = std.f32.sin(time_sec * (0.85f32 + wonder_mix * 0.75f32) + ii.to_f32() * 1.37f32) * (0.055f32 + wonder_mix * 0.14f32)
-                    iy = iy + dy_c
-                    let sc_c = 1.0f32 + std.f32.sin(time_sec * (1.05f32 + wonder_mix * 0.65f32) + ii.to_f32() * 2.13f32) * (0.022f32 + wonder_mix * 0.042f32)
-                    mx = [mx[0] * sc_c, mx[1] * sc_c, mx[2] * sc_c, mx[3]]
-                    my = [my[0] * sc_c, my[1] * sc_c, my[2] * sc_c, my[3]]
-                    mz = [mz[0] * sc_c, mz[1] * sc_c, mz[2] * sc_c, mz[3]]
-                } else if wonder_mix > 0.01f32 && (g.model_key == "hill_mound_striped" || g.model_key == "mountain_alpine") {
-                    let dy_p = std.f32.sin(time_sec * 0.55f32 + ii.to_f32() * 0.9f32) * wonder_mix * 0.09f32
-                    iy = iy + dy_p
                 }
                 if ix >= lo && ix <= hi {
+                    let iy = src.model_w[1]
+                    let mx = src.model_x
+                    let my = src.model_y
+                    let mz = src.model_z
+                    if is_cloud {
+                        let dy_c = std.f32.sin(time_sec * (0.85f32 + wonder_mix * 0.75f32) + ii.to_f32() * 1.37f32) * (0.055f32 + wonder_mix * 0.14f32)
+                        iy = iy + dy_c
+                        let sc_c = 1.0f32 + std.f32.sin(time_sec * (1.05f32 + wonder_mix * 0.65f32) + ii.to_f32() * 2.13f32) * (0.022f32 + wonder_mix * 0.042f32)
+                        mx = [mx[0] * sc_c, mx[1] * sc_c, mx[2] * sc_c, mx[3]]
+                        my = [my[0] * sc_c, my[1] * sc_c, my[2] * sc_c, my[3]]
+                        mz = [mz[0] * sc_c, mz[1] * sc_c, mz[2] * sc_c, mz[3]]
+                    } else if wonder_mix > 0.01f32 && (g.model_key == "hill_mound_striped" || g.model_key == "mountain_alpine") {
+                        let dy_p = std.f32.sin(time_sec * 0.55f32 + ii.to_f32() * 0.9f32) * wonder_mix * 0.09f32
+                        iy = iy + dy_p
+                    }
                     let out_tint: [f32; 4] = if wonder_mix > 0.01f32 && g.model_key != "mountain_alpine" && g.model_key != "cloud_puff" && g.model_key != "hill_mound_striped" {
                         let k = std.f32.clamp(wonder_mix * 0.78f32, 0.0f32, 1.0f32)
                         [
@@ -295,6 +297,12 @@ priv fn draw_opaque_scene_contents(
             fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, grass_tex, fletch_core.WHITE)
         }
     }
+    for ci in 0..r.terrain.turf_rear_chunks.len() {
+        let ch = r.terrain.turf_rear_chunks[ci]
+        if ch.max_x >= fg_lo - 4.0f32 && ch.min_x <= fg_hi + 4.0f32 && !ch.gpu.is_none() {
+            fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, grass_tex, fletch_core.WHITE)
+        }
+    }
     if use_turf_sh {
         fletch_3d.end_shader_mode_3d()
     }
@@ -400,12 +408,18 @@ priv fn draw_opaque_scene_contents(
             })
             reset_procedural_material_state()
         }
-        fletch_3d.draw_mesh_gpu(r.kit.emissive_warm_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+        for ci in 0..r.kit.emissive_warm_chunks.len() {
+            let ch = r.kit.emissive_warm_chunks[ci]
+            let margin = 15.5f32 + std.f32.max(0.0f32, -ch.min_z) * 0.85f32
+            if ch.max_x >= cam_x - margin && ch.min_x <= cam_x + margin && !ch.gpu.is_none() {
+                fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+            }
+        }
         if use_fx_bd {
             fletch_3d.end_shader_mode_3d()
         }
     }
-    if !r.kit.emissive_cool_gpu.is_none() {
+    if r.kit.emissive_cool_chunks.len() > 0u64 {
         let ec_tint = match r.stage.biome {
             .MagmaBasalt => fletch_core.Rgba.rgb(176u8, 68u8, 255u8),
             .FrostbiteGlacier => fletch_core.Rgba.rgb(68u8, 218u8, 255u8),
@@ -439,7 +453,13 @@ priv fn draw_opaque_scene_contents(
             })
             reset_procedural_material_state()
         }
-        fletch_3d.draw_mesh_gpu(r.kit.emissive_cool_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+        for ci in 0..r.kit.emissive_cool_chunks.len() {
+            let ch = r.kit.emissive_cool_chunks[ci]
+            let margin = 15.5f32 + std.f32.max(0.0f32, -ch.min_z) * 0.85f32
+            if ch.max_x >= cam_x - margin && ch.min_x <= cam_x + margin && !ch.gpu.is_none() {
+                fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+            }
+        }
         if use_fx_bd {
             fletch_3d.end_shader_mode_3d()
         }
@@ -490,49 +510,57 @@ priv fn draw_opaque_scene_contents(
         fletch_3d.end_shader_mode_3d()
     }
 
-    // Spinning Cloudspire rainbow pinwheel rotors perched on static wooden posts
+    // Spinning Cloudspire rainbow pinwheel rotors perched on static wooden posts (instanced)
     if !r.kit.pinwheel_rotor_gpu.is_none() && r.kit.pinwheel_hubs.len() > 0u64 {
-        fletch_3d.set_material_3d(fletch_3d.Material3D {
-            albedo: fletch_core.WHITE,
-            metallic: 0.04f32,
-            roughness: 0.56f32,
-            specular: 0.24f32,
-            emissive: fletch_core.BLACK,
-            emissive_strength: 0.0f32,
-        })
-        reset_procedural_material_state()
         let lo_p = cam_x - 16.0f32
         let hi_p = cam_x + 16.0f32
+        r.scratch.insts_a.clear()
         for pi in 0..r.kit.pinwheel_hubs.len() {
             let hub = r.kit.pinwheel_hubs[pi]
             if hub.x >= lo_p && hub.x <= hi_p {
-                let q = math.Quat.from_axis_angle(math.Vec3.Z, -time_sec * 3.8f32 + pi.to_f32() * 0.9f32)
-                fletch_3d.draw_mesh_gpu(r.kit.pinwheel_rotor_gpu, math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.98f32), q, hub), fletch_core.TextureId.NONE, fletch_core.WHITE)
+                let q = math.Quat.from_rotation_z(-time_sec * 3.8f32 + pi.to_f32() * 0.9f32)
+                r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.98f32), q, hub), fletch_core.WHITE))
             }
+        }
+        if r.scratch.insts_a.len() > 0u64 {
+            fletch_3d.set_material_3d(fletch_3d.Material3D {
+                albedo: fletch_core.WHITE,
+                metallic: 0.04f32,
+                roughness: 0.56f32,
+                specular: 0.24f32,
+                emissive: fletch_core.BLACK,
+                emissive_strength: 0.0f32,
+            })
+            reset_procedural_material_state()
+            fletch_3d.draw_mesh_gpu_instanced(r.kit.pinwheel_rotor_gpu, r.scratch.insts_a, fletch_core.TextureId.NONE)
         }
     }
 
-    // Rotating brushed-gold celestial armillary/orrery rings crowning World 7 observatory spires
+    // Rotating brushed-gold celestial armillary/orrery rings crowning World 7 observatory spires (instanced)
     if !r.kit.orrery_rotor_gpu.is_none() && r.kit.orrery_hubs.len() > 0u64 {
-        fletch_3d.set_material_3d(fletch_3d.Material3D {
-            albedo: fletch_core.WHITE,
-            metallic: 0.42f32,
-            roughness: 0.34f32,
-            specular: 0.48f32,
-            emissive: fletch_core.Rgba.rgb(255u8, 224u8, 128u8),
-            emissive_strength: 0.25f32,
-        })
-        reset_procedural_material_state()
         let lo_o = cam_x - 24.0f32
         let hi_o = cam_x + 24.0f32
+        r.scratch.insts_a.clear()
         for oi in 0..r.kit.orrery_hubs.len() {
             let hub = r.kit.orrery_hubs[oi]
             if hub.x >= lo_o && hub.x <= hi_o {
-                let qy = math.Quat.from_axis_angle(math.Vec3.Y, time_sec * 0.55f32 + oi.to_f32() * 1.1f32)
-                let qz = math.Quat.from_axis_angle(math.Vec3.Z, std.f32.sin(time_sec * 0.4f32 + oi.to_f32()) * 0.18f32)
+                let qy = math.Quat.from_rotation_y(time_sec * 0.55f32 + oi.to_f32() * 1.1f32)
+                let qz = math.Quat.from_rotation_z(std.f32.sin(time_sec * 0.4f32 + oi.to_f32()) * 0.18f32)
                 let q = qy.mul(qz)
-                fletch_3d.draw_mesh_gpu(r.kit.orrery_rotor_gpu, math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.92f32), q, hub), fletch_core.TextureId.NONE, fletch_core.WHITE)
+                r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.92f32), q, hub), fletch_core.WHITE))
             }
+        }
+        if r.scratch.insts_a.len() > 0u64 {
+            fletch_3d.set_material_3d(fletch_3d.Material3D {
+                albedo: fletch_core.WHITE,
+                metallic: 0.42f32,
+                roughness: 0.34f32,
+                specular: 0.48f32,
+                emissive: fletch_core.Rgba.rgb(255u8, 224u8, 128u8),
+                emissive_strength: 0.25f32,
+            })
+            reset_procedural_material_state()
+            fletch_3d.draw_mesh_gpu_instanced(r.kit.orrery_rotor_gpu, r.scratch.insts_a, fletch_core.TextureId.NONE)
         }
     }
 
@@ -696,7 +724,14 @@ priv fn draw_translucent_fx_pass(
             math.Quat.IDENTITY,
             math.Vec3.new(foam_tx, foam_ty, 0.0f32),
         )
-        fletch_3d.draw_mesh_gpu(r.terrain.plunge_foam_gpu, foam_m, flora_tex, foam_tint)
+        let foam_lo = cam_x - 16.5f32
+        let foam_hi = cam_x + 16.5f32
+        for ci in 0..r.terrain.plunge_foam_chunks.len() {
+            let ch = r.terrain.plunge_foam_chunks[ci]
+            if ch.max_x >= foam_lo && ch.min_x <= foam_hi && !ch.gpu.is_none() {
+                fletch_3d.draw_mesh_gpu(ch.gpu, foam_m, flora_tex, foam_tint)
+            }
+        }
     }
 
     // Ground contact shadow beneath Mango (skip downward raycast when grounded; golden landing ring fades in airborne!)
@@ -869,7 +904,13 @@ priv fn draw_translucent_fx_pass(
             })
             reset_procedural_material_state()
         }
-        fletch_3d.draw_mesh_gpu(r.kit.aurora_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, au_draw_col)
+        for ci in 0..r.kit.aurora_chunks.len() {
+            let ch = r.kit.aurora_chunks[ci]
+            let margin = 18.0f32 + std.f32.max(0.0f32, -ch.min_z) * 0.90f32
+            if ch.max_x >= cam_x - margin && ch.min_x <= cam_x + margin && !ch.gpu.is_none() {
+                fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, au_draw_col)
+            }
+        }
         if use_fx_bd { fletch_3d.end_shader_mode_3d() }
         if use_add_aurora { fletch_3d.begin_render_state_3d(fletch_core.RenderState3D.translucent()) }
         fletch_3d.set_fog_3d(fog)
@@ -1381,6 +1422,7 @@ priv fn draw_translucent_fx_pass(
         reset_procedural_material_state()
         let lo_w = cam_x - 16.0f32
         let hi_w = cam_x + 16.0f32
+        r.scratch.insts_a.clear()
         for wi in 0..r.stage.wind_zones.len() {
             let wz = r.stage.wind_zones[wi]
             let zcx = mango_core.wx((wz.x_px + wz.w_px * 0.5f32).to_f64()).to_f32()
@@ -1396,7 +1438,7 @@ priv fn draw_translucent_fx_pass(
                 }
                 let sx = if is_up { zh3 * 1.12f32 } else { zw3 * 1.24f32 }
                 let sy = if is_up { std.f32.max(1.02f32, zw3 * 0.96f32) } else { std.f32.max(1.04f32, zh3 * 0.92f32) }
-                let q = math.Quat.from_axis_angle(math.Vec3.Z, rz)
+                let q = math.Quat.from_rotation_z(rz)
                 let phase_w = time_sec * 1.45f32 + wi.to_f32() * 0.37f32
                 let frac_w = phase_w - std.f32.floor(phase_w)
                 let fade_w = std.f32.sin(frac_w * 3.14159265f32)
@@ -1405,8 +1447,11 @@ priv fn draw_translucent_fx_pass(
                 let oy = if is_up { shift * (if wz.force_y < 0.0f32 { 1.0f32 } else { -1.0f32 }) } else { 0.0f32 }
                 let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(sx, sy, 1.0f32), q, math.Vec3.new(zcx + ox, zcy + oy, FLOOR_Z_CENTER - 0.14f32))
                 let wz_a = (wz_tint.a.to_f32() * (0.28f32 + 0.72f32 * fade_w)).to_u8()
-                fletch_3d.draw_mesh_gpu(r.kit.wind_ribbon_gpu, m, fletch_core.TextureId.NONE, fletch_core.Rgba.new(wz_tint.r, wz_tint.g, wz_tint.b, wz_a))
+                r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(m, fletch_core.Rgba.new(wz_tint.r, wz_tint.g, wz_tint.b, wz_a)))
             }
+        }
+        if r.scratch.insts_a.len() > 0u64 {
+            fletch_3d.draw_mesh_gpu_instanced(r.kit.wind_ribbon_gpu, r.scratch.insts_a, fletch_core.TextureId.NONE)
         }
     }
 

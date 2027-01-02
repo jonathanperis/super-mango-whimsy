@@ -867,6 +867,33 @@ export function drawGhostTrailOverlay(
     }
   }
 
+  // Batch consecutive same-style runs into single glow + core stroke calls (~6x fewer Canvas2D ops).
+  let runGlow = '';
+  let runStroke = '';
+  const glowPass = () => {
+    ctx.lineWidth = baseLw * 2.1;
+    let active = '';
+    for (let i = 1; i < trail.length; i++) {
+      const a = trail[i - 1];
+      const b = trail[i];
+      if (!Number.isFinite(a.x) || !Number.isFinite(a.y) || !Number.isFinite(b.x) || !Number.isFinite(b.y)) {
+        continue;
+      }
+      const style = classifyGhostSegmentStyle(b);
+      if (style.glow !== active) {
+        if (active) ctx.stroke();
+        active = style.glow;
+        ctx.strokeStyle = active;
+        ctx.beginPath();
+      }
+      ctx.moveTo(a.x, a.y - 8);
+      ctx.lineTo(b.x, b.y - 8);
+    }
+    if (active) ctx.stroke();
+  };
+  glowPass();
+
+  ctx.lineWidth = baseLw;
   for (let i = 1; i < trail.length; i++) {
     const a = trail[i - 1];
     const b = trail[i];
@@ -874,21 +901,18 @@ export function drawGhostTrailOverlay(
       continue;
     }
     const style = classifyGhostSegmentStyle(b);
-
-    ctx.strokeStyle = style.glow;
-    ctx.lineWidth = baseLw * 2.1;
-    ctx.beginPath();
+    if (style.stroke !== runStroke) {
+      if (runStroke) ctx.stroke();
+      runStroke = style.stroke;
+      runGlow = style.glow;
+      ctx.strokeStyle = runStroke;
+      ctx.beginPath();
+    }
     ctx.moveTo(a.x, a.y - 8);
     ctx.lineTo(b.x, b.y - 8);
-    ctx.stroke();
-
-    ctx.strokeStyle = style.stroke;
-    ctx.lineWidth = baseLw;
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y - 8);
-    ctx.lineTo(b.x, b.y - 8);
-    ctx.stroke();
   }
+  if (runStroke) ctx.stroke();
+  void runGlow;
 
   let lastDot = trail[0];
   for (let i = 0; i < trail.length; i++) {

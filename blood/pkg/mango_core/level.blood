@@ -337,10 +337,10 @@ priv fn push_canonical_doc_node(mut out: Vec<u8>, node: std.json.DocNode, depth:
                 .None => { break }
             }
         }
-        // Insertion sort keys ascending (exact match to JS `.sort()`)
+        // Insertion sort keys ascending (exact match to JS `.sort()`; borrows keys without cloning)
         for i in 1..keys.len() {
             let j = i
-            while j > 0u64 && str_bytes_less(keys[j].clone(), keys[j - 1u64].clone()) {
+            while j > 0u64 && str_bytes_less(keys[j], keys[j - 1u64]) {
                 keys.swap(j, j - 1u64)
                 j = j - 1u64
             }
@@ -348,8 +348,8 @@ priv fn push_canonical_doc_node(mut out: Vec<u8>, node: std.json.DocNode, depth:
         out.push('{')
         let first = true
         for i in 0..keys.len() {
-            let k = keys[i].clone()
-            match node.get(k.clone()) {
+            let k: view str = keys[i]
+            match node.get(k) {
                 .Some(val) => {
                     if !first { out.push(',') }
                     first = false

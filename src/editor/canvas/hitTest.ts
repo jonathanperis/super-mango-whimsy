@@ -194,9 +194,9 @@ export function hitTestEntitiesInLevel(
   const refs = listEntityRefs(level);
   const pad = isTouch ? clampVal(10 / zoom, 4, 18) : clampVal(5 / zoom, 2, 12);
 
-  refs.sort((a, b) => (RENDER_Z_ORDER[b.kind] ?? 10) - (RENDER_Z_ORDER[a.kind] ?? 10));
-
-  for (const ref of refs) {
+  // `listEntityRefs(level)` is emitted in ascending RENDER_Z_ORDER, so reverse iteration hits top-most first with zero sort.
+  for (let i = refs.length - 1; i >= 0; i--) {
+    const ref = refs[i];
     const layer = getEntityLayer(ref.kind);
     if (layerVisible[layer] === false) continue;
     if (!includeLocked && layerLocked[layer]) continue;

@@ -395,6 +395,20 @@ pub struct FwSurfaceBox {
     pub max_x: f32
     pub top_y: f32
     pub surface: SurfaceMaterialId
+    pub is_pillar: bool = false
+}
+
+@derive(Copy)
+pub struct FwEnemyInit {
+    pub x: f32
+    pub y: f32
+    pub x0: f32
+    pub x1: f32
+    pub vx: f32
+    pub base_y: f32
+    pub phase: f32
+    pub hop_timer: f32
+    pub on_ground: bool
 }
 
 @derive(Copy)
@@ -577,12 +591,15 @@ pub struct MangoFletchWorld {
     pub carried_plat_vy: f32 = 0.0f32
     pub prev_player_pos: math.Vec3 = math.Vec3.ZERO
     pub render_alpha: f32 = 1.0f32
+    pub start_pos: math.Vec3 = math.Vec3.ZERO
+    pub enemy_inits: Vec<FwEnemyInit> = []
+    pub sensor_inits: Vec<math.Vec3> = []
+    pub flame_inits: Vec<f32> = []
     scratch_mp_vis: Vec<bool> = []
     scratch_mp_deltas: Vec<(u64, f32, f32)> = []
     scratch_bp_spans: Vec<(f32, f32)> = []
     scratch_wb_spans: Vec<(f32, f32)> = []
     scratch_pending_signals: Vec<(u64, u8, bool)> = []
-    scratch_s_vis: Vec<bool> = []
 }
 
 priv fn fw_doc_f32(node: view std.json.DocNode, key: str, fallback: f32) -> f32 {
@@ -879,12 +896,12 @@ priv fn make_surface_prop(spec: view SurfacePhysicsSpec, extra_flags: u32, drag:
 }
 
 priv fn init_base_world(screen_count: u32, fluid: FluidKind) -> MangoFletchWorld {
-    init_base_world_with_caps(screen_count, fluid, 512u64, 128u64)
+    init_base_world_with_caps(screen_count, fluid, 128u64, 24u64)
 }
 
 priv fn init_base_world_with_caps(screen_count: u32, fluid: FluidKind, collider_cap: u64, body_cap: u64) -> MangoFletchWorld {
-    let eff_cc = std.num.clamp(collider_cap, 512u64, 8192u64)
-    let eff_bc = std.num.clamp(body_cap, 128u64, 1024u64)
+    let eff_cc = std.num.clamp(collider_cap, 128u64, 8192u64)
+    let eff_bc = std.num.clamp(body_cap, 24u64, 1024u64)
     let cw = fletch_physics3d.CollisionWorld3D.new(eff_cc)
     let pw = fletch_physics3d.PhysicsWorld3D.new(math.Vec3.new(0.0f32, -16.666f32, 0.0f32), eff_bc, eff_cc)
 
@@ -1121,7 +1138,7 @@ pub fn fw_channel_visible(w: view MangoFletchWorld, ch: u8) -> bool {
     fw_entity_signal_visible(w, 0u64, ch)
 }
 
-priv fn spawn_sensor_box_full(
+priv fn spawn_sensor_box_ex(
     mut w: MangoFletchWorld,
     cx: f32,
     cy: f32,
@@ -1134,11 +1151,14 @@ priv fn spawn_sensor_box_full(
     channel: u8,
     uid_hash: u64,
     parent_uid_hash: u64,
+    is_dynamic: bool,
 ) {
     let eff_cz = if std.f32.abs(cz - 0.08f32) < 0.01f32 { -0.18f32 } else { cz }
     let eff_hz = std.f32.max(hz, 1.1f32)
+    let motion: fletch_core.ColliderMotion = if is_dynamic || parent_uid_hash != 0u64 { .Kinematic } else { .Static }
     let cid = w.cw.spawn(
         fletch_physics3d.Collider3DDef.trigger_box(math.Vec3.new(cx, cy, eff_cz), math.Vec3.new(hx, hy, eff_hz))
+            .with_motion(motion)
             .with_filter(fletch_core.CollisionFilter.trigger())
             .with_user_tag(kind.to_u64()),
     )
@@ -1153,6 +1173,23 @@ priv fn spawn_sensor_box_full(
         uid_hash,
         parent_uid_hash,
     })
+}
+
+priv fn spawn_sensor_box_full(
+    mut w: MangoFletchWorld,
+    cx: f32,
+    cy: f32,
+    cz: f32,
+    hx: f32,
+    hy: f32,
+    hz: f32,
+    kind: u8,
+    value: f32,
+    channel: u8,
+    uid_hash: u64,
+    parent_uid_hash: u64,
+) {
+    spawn_sensor_box_ex(mut w, cx, cy, cz, hx, hy, hz, kind, value, channel, uid_hash, parent_uid_hash, false)
 }
 
 priv fn spawn_sensor_box_ch(

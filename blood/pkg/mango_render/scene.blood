@@ -836,12 +836,6 @@ priv fn populate_stage_local_lights(
     let _ = mgr.set_lights(inputs, -2.0, world_w3d + 4.0)
 }
 
-priv fn linear_to_srgb_byte(v: f64) -> u8 {
-    let c = std.f64.clamp(v, 0.0, 1.0)
-    let s = if c <= 0.0031308 { c * 12.92 } else { 1.055 * std.f64.pow(c, 1.0 / 2.4) - 0.055 }
-    std.num.clamp(std.f64.floor(s * 255.0 + 0.5).to_i32(), 0i32, 255i32).to_u8()
-}
-
 pub fn build_extra_lights_for_focus_budget(mgr: view mango_core.LocalLightManager, focus_x: f64, max_lights: u64) -> (fletch_3d.ExtraLights3D, u64) {
     let idxs: [u64; 12] = [0u64; 12]
     let sel_n = mgr.select_nearest_12_indices(focus_x, max_lights, mut idxs)
@@ -852,11 +846,7 @@ pub fn build_extra_lights_for_focus_budget(mgr: view mango_core.LocalLightManage
         let li = idxs[i]
         if li < mgr.lights.len() {
             let l: view mango_core.InternalLocalLight = mgr.lights[li]
-            let col = fletch_core.Rgba.rgb(
-                linear_to_srgb_byte(l.r),
-                linear_to_srgb_byte(l.g),
-                linear_to_srgb_byte(l.b),
-            )
+            let col = fletch_core.Rgba.rgb(l.srgb_r, l.srgb_g, l.srgb_b)
             let pos = math.Vec3.new(l.x.to_f32(), l.y.to_f32(), l.z.to_f32())
             if extra.push(fletch_3d.Light3D.point(pos, col, l.base_intensity.to_f32(), l.radius.to_f32())) {
                 count = count + 1u64
@@ -1680,6 +1670,7 @@ priv fn render_frame_core(
         if !skip_secondary_sh && should_cast_opaque_kit_shadow(r.stage.biome) {
             for ci in 0..r.kit.opaque_chunks.len() {
                 let ch = r.kit.opaque_chunks[ci]
+                if !ch.casts_shadow { continue }
                 let margin = 9.5f32
                 if ch.max_x >= cam_x - margin && ch.min_x <= cam_x + margin && !ch.gpu.is_none() {
                     fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
@@ -2104,6 +2095,7 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
         }
         r.env_map_tex = build_biome_env_map(palette, r.config.enable_hdr_postfx, r.config.enable_hdr_postfx)
     }
+    let same_spider_biome = r.stage.biome == stage.biome
     r.palette = palette
     r.terrain = terrain
     r.kit = kit
@@ -2136,7 +2128,9 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
     r.fx_prev_keys = 0u32
     r.fx_prev_pswitch = 0u32
     r.fx_prev_stomps = 0u32
-    r.spider_biome_synced = false
+    if !same_spider_biome {
+        r.spider_biome_synced = false
+    }
     r.fx_prev_gstars = 0u32
     r.fx_prev_rstars = 0u32
     r.fx_prev_ystars = 0u32

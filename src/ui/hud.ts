@@ -305,6 +305,7 @@ export class HudUI {
   private _hudVisible: boolean | null = null;
   private _controlsHintVisible: boolean | null = null;
   private _lastTimerText = '';
+  private _lastTimerTenths = -1;
   private _lastPbText = '';
   private _drawerOpen = false;
   private _wonderInitialized = false;
@@ -1614,8 +1615,10 @@ export class HudUI {
     pad.appendChild(knob);
     this._touchKnobEl = knob;
 
-    const updatePadFromPoint = (clientX: number, clientY: number) => {
-      const rect = pad.getBoundingClientRect();
+    let cachedPadRect: DOMRect | null = null;
+    const updatePadFromPoint = (clientX: number, clientY: number, refreshRect = false) => {
+      if (refreshRect || !cachedPadRect) cachedPadRect = pad.getBoundingClientRect();
+      const rect = cachedPadRect;
       const cx = rect.left + rect.width * 0.5;
       const cy = rect.top + rect.height * 0.5;
       const maxR = Math.max(24, rect.width * 0.42);
@@ -1679,12 +1682,12 @@ export class HudUI {
       pad.setPointerCapture?.(e.pointerId);
       pad.classList.add('active');
       this.triggerHaptic('tap');
-      updatePadFromPoint(e.clientX, e.clientY);
+      updatePadFromPoint(e.clientX, e.clientY, true);
     });
     pad.addEventListener('pointermove', (e) => {
       if (this._padPointerId !== e.pointerId) return;
       e.preventDefault();
-      updatePadFromPoint(e.clientX, e.clientY);
+      updatePadFromPoint(e.clientX, e.clientY, false);
     });
     const endPad = (e: PointerEvent) => {
       if (this._padPointerId !== e.pointerId) return;
@@ -1717,9 +1720,16 @@ export class HudUI {
     jumpBtn.setAttribute('aria-label', 'Jump');
     this._touchJumpBtn = jumpBtn;
 
+    let cachedJumpRect: DOMRect | null = null;
+    let cachedRunRect: DOMRect | null = null;
+    const refreshActionRects = () => {
+      cachedJumpRect = jumpBtn.getBoundingClientRect();
+      cachedRunRect = runBtn.getBoundingClientRect();
+    };
     const hitTestAction = (x: number, y: number): 'run' | 'jump' | null => {
       const padMargin = 8;
-      const jRect = jumpBtn.getBoundingClientRect();
+      if (!cachedJumpRect || !cachedRunRect) refreshActionRects();
+      const jRect = cachedJumpRect!;
       if (
         x >= jRect.left - padMargin &&
         x <= jRect.right + padMargin &&
@@ -1728,7 +1738,7 @@ export class HudUI {
       ) {
         return 'jump';
       }
-      const rRect = runBtn.getBoundingClientRect();
+      const rRect = cachedRunRect!;
       if (
         x >= rRect.left - padMargin &&
         x <= rRect.right + padMargin &&
@@ -1756,6 +1766,7 @@ export class HudUI {
 
     actions.addEventListener('pointerdown', (e) => {
       this.dismissWelcome();
+      refreshActionRects();
       const target = e.target as HTMLElement | null;
       const hit: 'run' | 'jump' | null =
         target === jumpBtn ? 'jump' : target === runBtn ? 'run' : hitTestAction(e.clientX, e.clientY);
@@ -1853,11 +1864,7 @@ export class HudUI {
     if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
     const navAny = navigator as Navigator & { userActivation?: { hasBeenActive?: boolean } };
     if (navAny.userActivation && !navAny.userActivation.hasBeenActive) return;
-    if (
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
+    if (this._prefersReducedMotion()) {
       return;
     }
     let pattern: number | number[] = 8;
@@ -2900,8 +2907,14 @@ export class HudUI {
 
   updateTimer(sec: number): void {
     if (!this._timerVisible) return;
-    const mins = Math.floor(sec / 60);
-    const rem = (sec % 60).toFixed(1).padStart(4, '0');
+    const tenths = Math.max(0, Math.floor((Number.isFinite(sec) ? sec : 0) * 10 + 1e-6));
+    if (tenths === this._lastTimerTenths) return;
+    this._lastTimerTenths = tenths;
+    const mins = Math.floor(tenths / 600);
+    const remTenths = tenths % 600;
+    const remWhole = Math.floor(remTenths / 10);
+    const remFrac = remTenths % 10;
+    const rem = `${remWhole < 10 ? '0' : ''}${remWhole}.${remFrac}`;
     const nextText = mins > 0 ? `${mins}:${rem}` : `${rem}s`;
     if (nextText !== this._lastTimerText) {
       this._lastTimerText = nextText;

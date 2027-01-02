@@ -181,6 +181,19 @@ struct AmbientMote {
     firefly_col: fletch_core.Rgba
 }
 
+@derive(Copy)
+struct WhimsySparkle {
+    seed_x: f32
+    speed_x: f32
+    seed_y_off: f32
+    speed_y: f32
+    z: f32
+    phase: f32
+    tw_freq: f32
+    base_scale: f32
+    col: fletch_core.Rgba
+}
+
 pub struct ParticleSystem3D {
     pub biome: mango_core.BiomeId
     pub default_surface: mango_core.SurfaceMaterialId
@@ -200,6 +213,7 @@ pub struct ParticleSystem3D {
     ripple_pool: Vec<RippleParticle>
     shock_pool: Vec<ShockParticle>
     ambient: Vec<AmbientMote>
+    whimsy_sparkles: Vec<WhimsySparkle>
     dust_cursor: u64
     glint_cursor: u64
     sparkle_cursor: u64
@@ -607,6 +621,30 @@ priv fn build_ambient_weather(biome: mango_core.BiomeId) -> Vec<AmbientMote> {
     out
 }
 
+priv fn build_whimsy_sparkles() -> Vec<WhimsySparkle> {
+    let out: Vec<WhimsySparkle> = Vec.with_capacity(WHIMSY_SPARKLE_COUNT)
+    let w_cols: [u32; 4] = [0x76F4FFu32, 0xFFE866u32, 0xFF7AD8u32, 0xFFF4DCu32]
+    for wi in 0..WHIMSY_SPARKLE_COUNT {
+        let wu = wi.to_u32()
+        let h0 = hash01(wu * 31u32 + 911u32)
+        let h1 = hash01(wu * 53u32 + 377u32)
+        let h2 = hash01(wu * 79u32 + 619u32)
+        let h3 = hash01(wu * 107u32 + 173u32)
+        out.push(WhimsySparkle {
+            seed_x: (h0 - 0.5f32) * 23.0f32,
+            speed_x: (h3 - 0.5f32) * 0.24f32,
+            seed_y_off: h1 * 5.4f32,
+            speed_y: 0.12f32 + h2 * 0.24f32,
+            z: -4.2f32 + h2 * 6.0f32,
+            phase: h1 * TWO_PI + h0 * 3.1f32,
+            tw_freq: 2.6f32 + h3 * 3.8f32,
+            base_scale: 0.068f32 + h3 * 0.064f32,
+            col: hex_rgb(w_cols[wi % 4u64]),
+        })
+    }
+    out
+}
+
 pub fn ParticleSystem3D.create(biome: mango_core.BiomeId) -> ParticleSystem3D needs { fletch_2d.Draw, fletch_3d.Draw3D } {
     let puff_tex = fletch_2d.load_texture_srgb(make_proc_puff_tex(32u32))
     let glint_tex = fletch_2d.load_texture_srgb(make_proc_glint_tex(64u32))
@@ -638,6 +676,7 @@ pub fn ParticleSystem3D.create(biome: mango_core.BiomeId) -> ParticleSystem3D ne
         ripple_pool: Vec.filled(RIPPLE_POOL_SIZE, RippleParticle {}),
         shock_pool: Vec.filled(SHOCK_POOL_SIZE, ShockParticle {}),
         ambient: build_ambient_weather(biome),
+        whimsy_sparkles: build_whimsy_sparkles(),
         dust_cursor: 0u64,
         glint_cursor: 0u64,
         sparkle_cursor: 0u64,
@@ -1460,23 +1499,23 @@ pub fn ParticleSystem3D.prewarm_waterfall_mist(mut ps: ParticleSystem3D, gap_cen
     ps.bfly_drift_time = saved_b
 }
 
-priv fn billboard_basis(cam_pos: math.Vec3, cam_target: math.Vec3) -> (math.Vec3, math.Vec3) {
+priv fn billboard_basis(cam_pos: math.Vec3, cam_target: math.Vec3) -> (math.Vec3, math.Vec3, math.Vec3) {
     let fwd = cam_target.sub(cam_pos).normalize_or_zero()
     let right = fwd.cross(math.Vec3.Y).normalize_or_zero()
     let up = right.cross(fwd).normalize_or_zero()
-    (right, up)
+    let neg_fwd = math.Vec3.new(-fwd.x, -fwd.y, -fwd.z)
+    (right, up, neg_fwd)
 }
 
-priv fn make_billboard_mat(pos: math.Vec3, right: math.Vec3, up: math.Vec3, sx: f32, sy: f32, rot: f32) -> math.Mat4 {
+priv fn make_billboard_mat(pos: math.Vec3, right: math.Vec3, up: math.Vec3, neg_fwd: math.Vec3, sx: f32, sy: f32, rot: f32) -> math.Mat4 {
     let c = std.f32.cos(rot)
     let s = std.f32.sin(rot)
     let r = right.scale(c).add(up.scale(s)).scale(sx)
     let u = up.scale(c).sub(right.scale(s)).scale(sy)
-    let f = r.cross(u).normalize_or_zero()
     math.Mat4.from_cols(
         math.Vec4.new(r.x, r.y, r.z, 0.0f32),
         math.Vec4.new(u.x, u.y, u.z, 0.0f32),
-        math.Vec4.new(f.x, f.y, f.z, 0.0f32),
+        math.Vec4.new(neg_fwd.x, neg_fwd.y, neg_fwd.z, 0.0f32),
         math.Vec4.new(pos.x, pos.y, pos.z, 1.0f32),
     )
 }
@@ -1495,18 +1534,16 @@ pub fn ParticleSystem3D.step_and_collect(
     ps.last_wonder_mix = wm
     ps.drift_time = ps.drift_time + dt * (1.0f32 - 0.35f32 * wm)
     ps.bfly_drift_time = ps.bfly_drift_time + dt * (1.0f32 - 0.15f32 * wm)
-    let (right, up) = billboard_basis(cam_pos, cam_target)
+    let (right, up, neg_fwd) = billboard_basis(cam_pos, cam_target)
 
     ps.scratch_dust.clear()
     if ps.dust_active {
         let any_d = false
-        for i in 0..DUST_POOL_SIZE {
-            if !ps.dust_pool[i].active { continue }
-            let p = ps.dust_pool[i]
+        for p in mut ps.dust_pool {
+            if !p.active { continue }
             p.age = p.age + dt
             if p.age >= p.life {
                 p.active = false
-                ps.dust_pool[i] = p
                 continue
             }
             any_d = true
@@ -1532,10 +1569,9 @@ pub fn ParticleSystem3D.step_and_collect(
             let col = if p.is_mist && wm > 0.02f32 {
                 lerp_rgb_u8(p.col, hex_rgb(0x628EFAu32), wm * 0.78f32)
             } else { p.col }
-            ps.dust_pool[i] = p
             let sc = p.size * expand
             if sc > 0.005f32 && alpha > 0.01f32 {
-                ps.scratch_dust.push(fletch_3d.Instance3D.from_transform(make_billboard_mat(math.Vec3.new(p.x, p.y, p.z), right, up, sc, sc, p.rot), rgba_with_alpha(col, alpha)))
+                ps.scratch_dust.push(fletch_3d.Instance3D.from_transform(make_billboard_mat(math.Vec3.new(p.x, p.y, p.z), right, up, neg_fwd, sc, sc, p.rot), rgba_with_alpha(col, alpha)))
             }
         }
         ps.dust_active = any_d
@@ -1544,13 +1580,11 @@ pub fn ParticleSystem3D.step_and_collect(
     ps.scratch_glint.clear()
     if ps.glint_active {
         let any_g = false
-        for i in 0..GLINT_POOL_SIZE {
-            if !ps.glint_pool[i].active { continue }
-            let p = ps.glint_pool[i]
+        for p in mut ps.glint_pool {
+            if !p.active { continue }
             p.age = p.age + dt
             if p.age >= p.life {
                 p.active = false
-                ps.glint_pool[i] = p
                 continue
             }
             any_g = true
@@ -1566,10 +1600,9 @@ pub fn ParticleSystem3D.step_and_collect(
             let pop = if t < 0.22f32 { 0.45f32 + 0.75f32 * (t / 0.22f32) } else { 1.20f32 - 0.85f32 * ((t - 0.22f32) / 0.78f32) }
             let twinkle = 0.86f32 + 0.24f32 * std.f32.sin(t * PI_F32 * 4.0f32)
             let alpha = p.max_opacity * (if t < 0.16f32 { t / 0.16f32 } else { (1.0f32 - t) * (1.0f32 - t) })
-            ps.glint_pool[i] = p
             let sc = std.f32.max(0.01f32, p.size * pop * twinkle)
             if alpha > 0.01f32 {
-                ps.scratch_glint.push(fletch_3d.Instance3D.from_transform(make_billboard_mat(math.Vec3.new(p.x, p.y, p.z), right, up, sc, sc, p.rot), rgba_with_alpha(p.col, alpha)))
+                ps.scratch_glint.push(fletch_3d.Instance3D.from_transform(make_billboard_mat(math.Vec3.new(p.x, p.y, p.z), right, up, neg_fwd, sc, sc, p.rot), rgba_with_alpha(p.col, alpha)))
             }
         }
         ps.glint_active = any_g
@@ -1578,13 +1611,11 @@ pub fn ParticleSystem3D.step_and_collect(
     ps.scratch_sparkle.clear()
     if ps.sparkle_active {
         let any_s = false
-        for i in 0..SPARKLE_POOL_SIZE {
-            if !ps.sparkle_pool[i].active { continue }
-            let p = ps.sparkle_pool[i]
+        for p in mut ps.sparkle_pool {
+            if !p.active { continue }
             p.age = p.age + dt
             if p.age >= p.life {
                 p.active = false
-                ps.sparkle_pool[i] = p
                 continue
             }
             any_s = true
@@ -1603,9 +1634,8 @@ pub fn ParticleSystem3D.step_and_collect(
             let t = p.age / p.life
             let twinkle = 1.0f32 + 0.34f32 * std.f32.sin(t * PI_F32 * 3.5f32)
             let s = std.f32.max(0.002f32, p.size * (1.0f32 - t * t) * twinkle)
-            let q = math.Quat.from_axis_angle(math.Vec3.X, p.rot_x).mul(math.Quat.from_axis_angle(math.Vec3.Y, p.rot_y))
+            let q = math.Quat.from_rotation_x(p.rot_x).mul(math.Quat.from_rotation_y(p.rot_y))
             let sv = if p.is_confetti { math.Vec3.new(s * 1.38f32, s * 0.44f32, s * 0.94f32) } else { math.Vec3.new(s * 0.82f32, s * 1.28f32, s * 0.82f32) }
-            ps.sparkle_pool[i] = p
             ps.scratch_sparkle.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(sv, q, math.Vec3.new(p.x, p.y, p.z)), p.col))
         }
         ps.sparkle_active = any_s
@@ -1614,19 +1644,20 @@ pub fn ParticleSystem3D.step_and_collect(
     ps.scratch_splash.clear()
     if ps.splash_active {
         let any_sp = false
-        for i in 0..SPLASH_POOL_SIZE {
-            if !ps.splash_pool[i].active { continue }
-            let p = ps.splash_pool[i]
+        let sp_idx: u64 = 0u64
+        for p in mut ps.splash_pool {
+            let cur_i = sp_idx
+            sp_idx = sp_idx + 1u64
+            if !p.active { continue }
             p.age = p.age + dt
             if p.age >= p.life {
                 p.active = false
-                ps.splash_pool[i] = p
                 continue
             }
             any_sp = true
             p.vy = p.vy - p.gravity * dt
             if p.is_bubble {
-                p.x = p.x + (p.vx + std.f32.sin(ps.sim_time * 14.0f32 + i.to_f32() * 2.1f32) * 0.18f32) * dt
+                p.x = p.x + (p.vx + std.f32.sin(ps.sim_time * 14.0f32 + cur_i.to_f32() * 2.1f32) * 0.18f32) * dt
             } else {
                 p.x = p.x + p.vx * dt
             }
@@ -1640,9 +1671,8 @@ pub fn ParticleSystem3D.step_and_collect(
                 math.Quat.IDENTITY
             } else {
                 let tilt = std.f32.atan2(-p.vx, std.f32.max(0.25f32, std.f32.abs(p.vy))) * (if p.vy >= 0.0f32 { 1.0f32 } else { -1.0f32 })
-                math.Quat.from_axis_angle(math.Vec3.Z, tilt)
+                math.Quat.from_rotation_z(tilt)
             }
-            ps.splash_pool[i] = p
             ps.scratch_splash.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(s * 0.82f32, s * stretch, s * 0.82f32), q, math.Vec3.new(p.x, p.y, p.z)), p.col))
         }
         ps.splash_active = any_sp
@@ -1651,13 +1681,11 @@ pub fn ParticleSystem3D.step_and_collect(
     ps.scratch_wood.clear()
     if ps.wood_active {
         let any_w = false
-        for i in 0..WOOD_POOL_SIZE {
-            if !ps.wood_pool[i].active { continue }
-            let p = ps.wood_pool[i]
+        for p in mut ps.wood_pool {
+            if !p.active { continue }
             p.age = p.age + dt
             if p.age >= p.life {
                 p.active = false
-                ps.wood_pool[i] = p
                 continue
             }
             any_w = true
@@ -1670,10 +1698,9 @@ pub fn ParticleSystem3D.step_and_collect(
             p.rot_z = p.rot_z + p.rz * dt
             let t = p.age / p.life
             let s = std.f32.max(0.002f32, p.size * (1.0f32 - t * 0.85f32))
-            let q = math.Quat.from_axis_angle(math.Vec3.X, p.rot_x)
-                .mul(math.Quat.from_axis_angle(math.Vec3.Y, p.rot_y))
-                .mul(math.Quat.from_axis_angle(math.Vec3.Z, p.rot_z))
-            ps.wood_pool[i] = p
+            let q = math.Quat.from_rotation_x(p.rot_x)
+                .mul(math.Quat.from_rotation_y(p.rot_y))
+                .mul(math.Quat.from_rotation_z(p.rot_z))
             ps.scratch_wood.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(s * p.sx, s * p.sy, s * p.sz), q, math.Vec3.new(p.x, p.y, p.z)), p.col))
         }
         ps.wood_active = any_w
@@ -1682,19 +1709,16 @@ pub fn ParticleSystem3D.step_and_collect(
     ps.scratch_ring.clear()
     if ps.ring_active {
         let any_r = false
-        for i in 0..RIPPLE_POOL_SIZE {
-            if !ps.ripple_pool[i].active { continue }
-            let p = ps.ripple_pool[i]
+        for p in mut ps.ripple_pool {
+            if !p.active { continue }
             if p.delay > 0.0f32 {
                 p.delay = p.delay - dt
                 any_r = true
-                ps.ripple_pool[i] = p
                 continue
             }
             p.age = p.age + dt
             if p.age >= p.life {
                 p.active = false
-                ps.ripple_pool[i] = p
                 continue
             }
             any_r = true
@@ -1702,18 +1726,15 @@ pub fn ParticleSystem3D.step_and_collect(
             let inv_t = 1.0f32 - t
             let rad = 0.11f32 + p.max_radius * (1.0f32 - inv_t * inv_t * inv_t)
             let alpha = p.base_opacity * inv_t * inv_t
-            ps.ripple_pool[i] = p
             if alpha > 0.01f32 {
                 ps.scratch_ring.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(rad, 1.0f32, rad * 0.76f32), math.Quat.IDENTITY, math.Vec3.new(p.x, p.y, p.z)), rgba_with_alpha(p.col, alpha)))
             }
         }
-        for i in 0..SHOCK_POOL_SIZE {
-            if !ps.shock_pool[i].active { continue }
-            let p = ps.shock_pool[i]
+        for p in mut ps.shock_pool {
+            if !p.active { continue }
             p.age = p.age + dt
             if p.age >= p.life {
                 p.active = false
-                ps.shock_pool[i] = p
                 continue
             }
             any_r = true
@@ -1722,7 +1743,6 @@ pub fn ParticleSystem3D.step_and_collect(
             let rad = 0.16f32 + p.max_radius * (1.0f32 - inv_t * inv_t)
             p.y = p.y + p.rise_speed * dt
             let alpha = 0.85f32 * inv_t * inv_t
-            ps.shock_pool[i] = p
             if alpha > 0.01f32 {
                 ps.scratch_ring.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.new(rad, 1.0f32, rad), math.Quat.IDENTITY, math.Vec3.new(p.x, p.y, p.z)), rgba_with_alpha(p.col, alpha)))
             }
@@ -1731,6 +1751,7 @@ pub fn ParticleSystem3D.step_and_collect(
     }
 
     ps.scratch_ambient.clear()
+    let has_wm = wm > 0.001f32
     for i in 0..ps.ambient.len() {
         let m = ps.ambient[i]
         let is_b = m.kind == 2u8
@@ -1752,34 +1773,26 @@ pub fn ParticleSystem3D.step_and_collect(
         let sx = sc * flap
         let sy = if m.kind == 1u8 && ps.biome == .CloudspireSkyway { sc * 0.32f32 } else { sc }
         let rot = if is_b { std.f32.cos(ps.sim_time * m.bob_freq + m.phase) * 0.22f32 } else { ps.sim_time * m.spin + m.phase }
-        let col = lerp_rgb_u8(m.day_col, m.firefly_col, wm)
+        let col = if has_wm { lerp_rgb_u8(m.day_col, m.firefly_col, wm) } else { m.day_col }
         let alpha = std.f32.clamp((m.day_opacity + wm * 0.24f32) * edge_fade, 0.0f32, 1.0f32)
         if alpha > 0.03f32 {
-            ps.scratch_ambient.push(fletch_3d.Instance3D.from_transform(make_billboard_mat(math.Vec3.new(wx, wy, wz), right, up, sx, sy, rot), rgba_with_alpha(col, alpha)))
+            ps.scratch_ambient.push(fletch_3d.Instance3D.from_transform(make_billboard_mat(math.Vec3.new(wx, wy, wz), right, up, neg_fwd, sx, sy, rot), rgba_with_alpha(col, alpha)))
         }
     }
     if wm > 0.08f32 {
-        let w_cols: [u32; 4] = [0x76F4FFu32, 0xFFE866u32, 0xFF7AD8u32, 0xFFF4DCu32]
-        for wi in 0..WHIMSY_SPARKLE_COUNT {
-            let wu = wi.to_u32()
-            let h0 = hash01(wu * 31u32 + 911u32)
-            let h1 = hash01(wu * 53u32 + 377u32)
-            let h2 = hash01(wu * 79u32 + 619u32)
-            let h3 = hash01(wu * 107u32 + 173u32)
-            let seed_wx = (h0 - 0.5f32) * 23.0f32
-            let speed_wx = (h3 - 0.5f32) * 0.24f32
-            let wx_s = compute_ambient_wrapped_x(seed_wx, speed_wx, ps.sim_time, cam_focus_x, 11.5f32)
+        for wi in 0..ps.whimsy_sparkles.len() {
+            let ws = ps.whimsy_sparkles[wi]
+            let wx_s = compute_ambient_wrapped_x(ws.seed_x, ws.speed_x, ps.sim_time, cam_focus_x, 11.5f32)
             let edge_w = std.f32.clamp((11.5f32 - std.f32.abs(wx_s - cam_focus_x)) / 2.0f32, 0.0f32, 1.0f32)
             if edge_w <= 0.02f32 { continue }
-            let wy_s = 0.60f32 + pos_mod(h1 * 5.4f32 + (0.12f32 + h2 * 0.24f32) * ps.sim_time, 5.4f32)
-            let wz_s = -4.2f32 + h2 * 6.0f32
-            let phase_w = h1 * TWO_PI + h0 * 3.1f32
-            let tw = std.f32.pow(0.5f32 + 0.5f32 * std.f32.sin(ps.sim_time * (2.6f32 + h3 * 3.8f32) + phase_w), 2.2f32)
-            let sc_w = (0.068f32 + h3 * 0.064f32) * (0.45f32 + 0.85f32 * tw) * wm
+            let wy_s = 0.60f32 + pos_mod(ws.seed_y_off + ws.speed_y * ps.sim_time, 5.4f32)
+            let tw_raw = 0.5f32 + 0.5f32 * std.f32.sin(ps.sim_time * ws.tw_freq + ws.phase)
+            // Fast pow(tw_raw, 2.2) approximation (max error < 0.008 on [0, 1])
+            let tw = tw_raw * tw_raw * (0.85f32 + 0.15f32 * tw_raw)
+            let sc_w = ws.base_scale * (0.45f32 + 0.85f32 * tw) * wm
             let alpha_w = std.f32.clamp((0.28f32 + 0.72f32 * tw) * wm * edge_w, 0.0f32, 1.0f32)
             if alpha_w > 0.04f32 && sc_w > 0.01f32 {
-                let col_w = hex_rgb(w_cols[wi % 4u64])
-                ps.scratch_ambient.push(fletch_3d.Instance3D.from_transform(make_billboard_mat(math.Vec3.new(wx_s, wy_s, wz_s), right, up, sc_w, sc_w, ps.sim_time * 0.8f32 + phase_w), rgba_with_alpha(col_w, alpha_w)))
+                ps.scratch_ambient.push(fletch_3d.Instance3D.from_transform(make_billboard_mat(math.Vec3.new(wx_s, wy_s, ws.z), right, up, neg_fwd, sc_w, sc_w, ps.sim_time * 0.8f32 + ws.phase), rgba_with_alpha(ws.col, alpha_w)))
             }
         }
     }

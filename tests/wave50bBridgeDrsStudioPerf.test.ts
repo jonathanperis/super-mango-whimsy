@@ -136,9 +136,9 @@ describe('Wave 50b — 60Hz DRS recovery, zero-copy bridge, input & Studio speed
     expect(glSrc).toContain('gl.uniformMatrix4fv(loc.vp, false, c3dDrawsF32, sOff, 16)');
 
     const shellSrc = readFileSync(resolve(ROOT, 'src/web-blood/shell.ts'), 'utf8');
-    expect(shellSrc).toContain("await import('../ui/hud')");
+    expect(shellSrc).toContain("import('../ui/hud')");
     expect(shellSrc).not.toContain('[1, 2, 3, 4, 5, 6].map((bi) => ensureBiomeTextures(bi))');
-    expect(shellSrc).toContain('const INIT_COMP_TEX_BYTES = 2 * 1024 * 1024;');
+    expect(shellSrc).toContain('const WARM_COMP_TEX_BYTES = 24 * 1024 * 1024;');
     expect(shellSrc).toContain('const MAX_MESH_VERTS = 65536;');
   });
 

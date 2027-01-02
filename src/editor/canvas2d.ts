@@ -69,7 +69,6 @@ import {
   type PlaceDragContext,
 } from './canvas/dragTools';
 import {
-  RENDER_Z_ORDER,
   getPatrolHandlesForEntity,
   getResizeHandlesForEntity,
   hitTestEntitiesInLevel,
@@ -1238,7 +1237,15 @@ export class BlueprintCanvas {
       }
     }
 
-    const world = this.screenToWorld(e.clientX, e.clientY);
+    const rect = this.canvas.getBoundingClientRect();
+    const w = rect.width || this._cssW || 800;
+    const h = rect.height || this._cssH || 500;
+    const localX = e.clientX - rect.left;
+    const localY = e.clientY - rect.top;
+    const world: Point2D = {
+      x: (localX - w * 0.5) / this._zoom + this._camX,
+      y: (localY - h * 0.5) / this._zoom + this._camY,
+    };
     this._hoverWorld = world;
 
     if (this._drag) {
@@ -1246,10 +1253,9 @@ export class BlueprintCanvas {
       return;
     }
 
-    const local = this._getLocalPoint(e.clientX, e.clientY);
-    if (this._isInRulerArea(local.x, local.y)) {
+    if (this._isInRulerArea(localX, localY)) {
       this._hoverInRuler = true;
-      this._hoverBookmarkSlot = this._hitTestBookmarkPip(local.x, local.y);
+      this._hoverBookmarkSlot = this._hitTestBookmarkPip(localX, localY);
       this._hoverHandle = null;
       this._hoverRef = null;
       this._updateCursor();
@@ -1893,9 +1899,8 @@ export class BlueprintCanvas {
     // 3. Sculpted clay strata floor & waterfall columns + Abyss line
     this._drawFloorAndWaterfalls(ctx, level, worldW, viewLeft, viewRight, simT, isThumbnail);
 
-    // 4. Entities in clean Z-order
+    // 4. Entities in clean Z-order (`listEntityRefs` is already ordered by ascending RENDER_Z_ORDER)
     const refs = listEntityRefs(level);
-    refs.sort((a, b) => (RENDER_Z_ORDER[a.kind] ?? 10) - (RENDER_Z_ORDER[b.kind] ?? 10));
 
     for (const ref of refs) {
       const layer = getEntityLayer(ref.kind);

@@ -29,6 +29,9 @@ export class CourseMinimap {
   private readonly _opts: CourseMinimapOptions;
   private readonly _canvas: HTMLCanvasElement;
   private readonly _ctx: CanvasRenderingContext2D | null;
+  private _staticCanvas: HTMLCanvasElement | null = null;
+  private _staticCtx: CanvasRenderingContext2D | null = null;
+  private _staticDirty = true;
   private _resizeObserver: ResizeObserver | null = null;
   private _unsub: (() => void) | null = null;
   private _rafId = 0;
@@ -66,6 +69,7 @@ export class CourseMinimap {
     window.addEventListener('resize', this._onWindowResize);
 
     this._unsub = this._store.subscribe(() => {
+      this._staticDirty = true;
       this._scheduleDraw();
     });
 
@@ -101,6 +105,18 @@ export class CourseMinimap {
     if (this._canvas.width !== targetW || this._canvas.height !== targetH) {
       this._canvas.width = targetW;
       this._canvas.height = targetH;
+      this._staticDirty = true;
+    }
+    if (typeof document !== 'undefined') {
+      if (!this._staticCanvas) {
+        this._staticCanvas = document.createElement('canvas');
+        this._staticCtx = this._staticCanvas.getContext('2d');
+      }
+      if (this._staticCanvas.width !== targetW || this._staticCanvas.height !== targetH) {
+        this._staticCanvas.width = targetW;
+        this._staticCanvas.height = targetH;
+        this._staticDirty = true;
+      }
     }
   }
 
@@ -153,17 +169,16 @@ export class CourseMinimap {
     }
   };
 
-  render(): void {
-    const ctx = this._ctx;
-    if (!ctx || this._disposed) return;
-
-    const w = this._cssW;
-    const h = this._cssH;
-    const dpr = this._canvas.width / Math.max(1, w);
+  private _renderStaticLayers(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    dpr: number,
+    totalW: number,
+    sx: number,
+    sy: number,
+  ): void {
     const level = this._store.level;
-    const totalW = Math.max(400, worldWidthPx(level));
-    const sx = w / totalW;
-    const sy = h / GAME_H;
 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -441,6 +456,37 @@ export class CourseMinimap {
       ctx.fillStyle = issue.severity === 'error' ? '#ff4d5e' : '#fbbf24';
       ctx.fillRect(tx - 1, 0, 2, 7);
       ctx.fillRect(tx - 1, h - 4, 2, 4);
+    }
+
+    ctx.restore();
+  }
+
+  render(): void {
+    const ctx = this._ctx;
+    if (!ctx || this._disposed) return;
+
+    const w = this._cssW;
+    const h = this._cssH;
+    const dpr = this._canvas.width / Math.max(1, w);
+    const level = this._store.level;
+    const totalW = Math.max(400, worldWidthPx(level));
+    const sx = w / totalW;
+    const sy = h / GAME_H;
+
+    if (this._staticCanvas && this._staticCtx && typeof ctx.drawImage === 'function') {
+      if (this._staticDirty) {
+        this._staticDirty = false;
+        this._renderStaticLayers(this._staticCtx, w, h, dpr, totalW, sx, sy);
+      }
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, this._canvas.width, this._canvas.height);
+      ctx.drawImage(this._staticCanvas, 0, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    } else {
+      this._renderStaticLayers(ctx, w, h, dpr, totalW, sx, sy);
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
     // 13. Bright cyan/gold Viewport Camera Bracket Rectangle

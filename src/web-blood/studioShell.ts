@@ -760,7 +760,17 @@ export async function bootBloodStudio(): Promise<void> {
   let gpuPerfExplicit = false;
   let editZoomMul = 1.0;
   let cameraPreset: CameraPresetId = 'gameplay';
-  let prevCamSig = '';
+  let prevCamEyeX = NaN;
+  let prevCamEyeY = NaN;
+  let prevCamEyeZ = NaN;
+  let prevCamTgtX = NaN;
+  let prevCamTgtY = NaN;
+  let prevCamFovy = NaN;
+  let cachedBestClearVer = -1;
+  let cachedBestClearKey = '';
+  let cachedBestClearTime: number | null = null;
+  let playtestTotalEnemies = 0;
+  let playtestPSwitchDur = 8;
   let studioQuality: QualityTier = loadStudioQuality();
   let lastPanXPx = 0;
   let syncTimer: number | null = null;
@@ -774,7 +784,6 @@ export async function bootBloodStudio(): Promise<void> {
   let suppressAutoAudioSync = false;
   let lastDirectCueAtMs = -Infinity;
   let lastLevelVersion = store.levelVersion;
-  let lastSyncedLevelJson = store.getSerializedLevel();
   let lastSyncedLighting = store.level.defaultLighting ?? 'sunny';
   let prevUndoLen = store.undoStack.length;
   let prevRedoLen = store.redoStack.length;
@@ -833,7 +842,6 @@ export async function bootBloodStudio(): Promise<void> {
     } finally {
       suppressSealViewportSync = false;
     }
-    lastSyncedLevelJson = store.getSerializedLevel();
     if (wasVerified) {
       clearCheck.syncLevel(store.level, { preverified: true });
     }
@@ -868,6 +876,15 @@ export async function bootBloodStudio(): Promise<void> {
   };
 
   const getBestClearForLevel = (level: LevelData = store.level): number | null => {
+    if (level === store.level) {
+      if (cachedBestClearVer !== store.levelVersion) {
+        cachedBestClearVer = store.levelVersion;
+        cachedBestClearKey = computeBestClearKey(level);
+        const val = bestClearTimes[cachedBestClearKey];
+        cachedBestClearTime = typeof val === 'number' && Number.isFinite(val) ? val : null;
+      }
+      return cachedBestClearTime;
+    }
     const val = bestClearTimes[computeBestClearKey(level)];
     return typeof val === 'number' && Number.isFinite(val) ? val : null;
   };
@@ -1137,6 +1154,16 @@ export async function bootBloodStudio(): Promise<void> {
     slowMoScale = 1;
     activeGhostSamples = [];
     lastGhostSampleTime = -1;
+    playtestTotalEnemies = store.analytics.totalEnemies;
+    let maxPsDur = 8;
+    const psList = store.level.p_switches;
+    if (psList) {
+      for (let i = 0; i < psList.length; i += 1) {
+        const d = psList[i].duration;
+        if (typeof d === 'number' && d > maxPsDur) maxPsDur = d;
+      }
+    }
+    playtestPSwitchDur = Math.max(0.1, maxPsDur);
     clearCheck.syncLevel(store.level);
     clearCheck.beginAttempt(fromCursor ?? null, clearCheckSegmentId);
     scheduleSyncToWasm(true);
@@ -1988,16 +2015,12 @@ export async function bootBloodStudio(): Promise<void> {
       return;
     }
     lastLevelVersion = s.levelVersion;
-    const nextJson = s.getSerializedLevel();
     if (suppressSealViewportSync) {
-      lastSyncedLevelJson = nextJson;
       prevUndoLen = s.undoStack.length;
       prevRedoLen = s.redoStack.length;
       prevEntityCount = countLevelEntities(s.level);
       return;
     }
-    if (nextJson === lastSyncedLevelJson) return;
-    lastSyncedLevelJson = nextJson;
     if (!s.isInTransaction) {
       clearCheck.syncLevel(s.level);
     }
@@ -2027,16 +2050,18 @@ export async function bootBloodStudio(): Promise<void> {
 
     scheduleSyncToWasm(false);
 
-    cancelPendingAutosave();
-    if (!s.isCreatorLocked && !packRunner.isActive() && !endlessRunner.isActive()) {
-      autosaveTimer = setTimeout(() => {
-        autosaveTimer = null;
-        if (!disposed && !store.isCreatorLocked && !packRunner.isActive() && !endlessRunner.isActive()) {
-          if (!saveAutosaveDraft(store.level)) {
-            chrome.setSavedToast('Storage full — could not autosave draft', 'warn');
+    if (!s.isInTransaction) {
+      cancelPendingAutosave();
+      if (!s.isCreatorLocked && !packRunner.isActive() && !endlessRunner.isActive()) {
+        autosaveTimer = setTimeout(() => {
+          autosaveTimer = null;
+          if (!disposed && !store.isCreatorLocked && !packRunner.isActive() && !endlessRunner.isActive()) {
+            if (!saveAutosaveDraft(store.level)) {
+              chrome.setSavedToast('Storage full — could not autosave draft', 'warn');
+            }
           }
-        }
-      }, 450);
+        }, 450);
+      }
     }
   });
 
@@ -2521,20 +2546,34 @@ export async function bootBloodStudio(): Promise<void> {
 
   const tickPlaytestStats = () => {
     if (controller) {
+      const gpuVis = Boolean(gpuPerfOverlay?.isVisible());
+      const skipIdlePoll = !playing && !gpuVis && (document.hidden || chrome.getViewMode() === '2d');
+      if (!skipIdlePoll) {
       const s = controller.getHudSnapshot();
       if (s.camFovy > 1) {
-        const sig = `${s.camEyeX.toFixed(3)},${s.camEyeY.toFixed(3)},${s.camEyeZ.toFixed(3)},${s.camTgtX.toFixed(3)},${s.camTgtY.toFixed(3)},${s.camFovy.toFixed(2)}`;
-        gizmos?.setLiveCameraPose(
-          { x: s.camEyeX, y: s.camEyeY, z: s.camEyeZ },
-          { x: s.camTgtX, y: s.camTgtY, z: 0 },
-          s.camFovy,
-        );
-        if (!playing && sig !== prevCamSig) {
-          prevCamSig = sig;
-          gizmos?.render();
+        const camChanged =
+          Math.abs(s.camEyeX - prevCamEyeX) > 1e-3 ||
+          Math.abs(s.camEyeY - prevCamEyeY) > 1e-3 ||
+          Math.abs(s.camEyeZ - prevCamEyeZ) > 1e-3 ||
+          Math.abs(s.camTgtX - prevCamTgtX) > 1e-3 ||
+          Math.abs(s.camTgtY - prevCamTgtY) > 1e-3 ||
+          Math.abs(s.camFovy - prevCamFovy) > 1e-2;
+        if (camChanged) {
+          prevCamEyeX = s.camEyeX;
+          prevCamEyeY = s.camEyeY;
+          prevCamEyeZ = s.camEyeZ;
+          prevCamTgtX = s.camTgtX;
+          prevCamTgtY = s.camTgtY;
+          prevCamFovy = s.camFovy;
+          gizmos?.setLiveCameraPose(
+            { x: s.camEyeX, y: s.camEyeY, z: s.camEyeZ },
+            { x: s.camTgtX, y: s.camTgtY, z: 0 },
+            s.camFovy,
+          );
+          if (!playing) gizmos?.render();
         }
       }
-      if (gpuPerfOverlay?.isVisible()) {
+      if (gpuVis && gpuPerfOverlay) {
         const qa = controller.qa;
         const telemetry: GpuFrameTelemetry = {
           source: 'cpu-fallback',
@@ -2609,13 +2648,6 @@ export async function bootBloodStudio(): Promise<void> {
 
       recordGhostSample(s, false);
 
-      const totalEnemies =
-        (store.level.spiders?.length ?? 0) +
-        (store.level.jumping_spiders?.length ?? 0) +
-        (store.level.birds?.length ?? 0) +
-        (store.level.faster_birds?.length ?? 0) +
-        (store.level.fish?.length ?? 0) +
-        (store.level.faster_fish?.length ?? 0);
       const condCheck = evaluateClearCondition(store.level, {
         keysCollected: s.keysCollected,
         totalKeys: s.totalKeys,
@@ -2623,14 +2655,9 @@ export async function bootBloodStudio(): Promise<void> {
         totalWonderCoins: s.totalWonderCoins,
         damageTaken: s.noDamage ? 0 : 1,
         elapsedSec: s.playtestTimeSec,
-        enemiesRemaining: Math.max(0, totalEnemies - s.stomps),
+        enemiesRemaining: Math.max(0, playtestTotalEnemies - s.stomps),
       });
       const showCond = condCheck.condition !== 'reach_goal';
-      const pSwitchDur = Math.max(
-        0.1,
-        ...(store.level.p_switches ?? []).map((ps) => (typeof ps.duration === 'number' ? ps.duration : 8)),
-        8,
-      );
 
       chrome.setPlaytestState(true, {
         hearts: s.hearts,
@@ -2646,18 +2673,20 @@ export async function bootBloodStudio(): Promise<void> {
         wonderCoinsCollected: s.wonderCoins,
         totalWonderCoins: s.totalWonderCoins,
         pSwitchRemainingSec: s.pSwitchSec,
-        pSwitchDurationSec: pSwitchDur,
+        pSwitchDurationSec: playtestPSwitchDur,
         clearConditionLabel: showCond ? CLEAR_CONDITION_META[condCheck.condition].shortLabel : '',
         clearConditionMet: condCheck.allowed,
       });
-      gizmos?.render();
 
       if (s.playtestGoalReached && !prevGoalReached) {
         recordGhostSample(s, true);
-        const key = computeBestClearKey(store.level);
+        const key = cachedBestClearVer === store.levelVersion && cachedBestClearKey ? cachedBestClearKey : computeBestClearKey(store.level);
         const curBest = bestClearTimes[key];
         if (curBest === undefined || s.playtestTimeSec < curBest) {
           bestClearTimes[key] = s.playtestTimeSec;
+          cachedBestClearVer = store.levelVersion;
+          cachedBestClearKey = key;
+          cachedBestClearTime = s.playtestTimeSec;
           saveBestClearTimes(bestClearTimes);
           if (activeGhostSamples.length >= 2) store.setBestClearGhost(activeGhostSamples);
         }
@@ -2702,6 +2731,7 @@ export async function bootBloodStudio(): Promise<void> {
         }
       }
       prevGoalReached = s.playtestGoalReached;
+      }
       }
     }
     schedulePlaytestStatsTick();
