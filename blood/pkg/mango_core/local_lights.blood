@@ -30,6 +30,9 @@ pub struct InternalLocalLight {
     pub r: f64
     pub g: f64
     pub b: f64
+    pub srgb_r: u8
+    pub srgb_g: u8
+    pub srgb_b: u8
     pub base_intensity: f64
     pub flicker_amp: f64
     pub flicker_freq: f64
@@ -83,17 +86,26 @@ priv fn srgb_to_linear(c: f64) -> f64 {
     if c < 0.04045 { c * 0.0773993808 } else { std.f64.pow(c * 0.9478672986 + 0.0521327014, 2.4) }
 }
 
-pub fn parse_hex_linear_rgb(hex: str) -> (f64, f64, f64) {
+priv fn parse_hex_srgb_bytes(hex: str) -> (u8, u8, u8) {
     let hb: [u8] = hex
     let off = if hb.len() > 0u64 && hb[0u64] == '#' { 1u64 } else { 0u64 }
     if hb.len() - off >= 6u64 {
-        let r = ((hex_digit(hb[off]) << 4u32) | hex_digit(hb[off + 1u64])).to_f64() / 255.0
-        let g = ((hex_digit(hb[off + 2u64]) << 4u32) | hex_digit(hb[off + 3u64])).to_f64() / 255.0
-        let b = ((hex_digit(hb[off + 4u64]) << 4u32) | hex_digit(hb[off + 5u64])).to_f64() / 255.0
-        (srgb_to_linear(r), srgb_to_linear(g), srgb_to_linear(b))
+        let r = ((hex_digit(hb[off]) << 4u32) | hex_digit(hb[off + 1u64])).to_u8()
+        let g = ((hex_digit(hb[off + 2u64]) << 4u32) | hex_digit(hb[off + 3u64])).to_u8()
+        let b = ((hex_digit(hb[off + 4u64]) << 4u32) | hex_digit(hb[off + 5u64])).to_u8()
+        (r, g, b)
     } else {
-        (1.0, 1.0, 1.0)
+        (255u8, 255u8, 255u8)
     }
+}
+
+pub fn parse_hex_linear_rgb(hex: str) -> (f64, f64, f64) {
+    let (sr, sg, sb) = parse_hex_srgb_bytes(hex)
+    (
+        srgb_to_linear(sr.to_f64() / 255.0),
+        srgb_to_linear(sg.to_f64() / 255.0),
+        srgb_to_linear(sb.to_f64() / 255.0),
+    )
 }
 
 priv fn empty_hero_slot() -> HeroLightSlot {
@@ -181,41 +193,42 @@ pub fn LocalLightManager.set_lights(mut m: LocalLightManager, inputs: [LocalLigh
     for b in 0..LIGHT_CLUSTER_BINS { m.bin_counts[b] = 0u64 }
     for idx in mut m.bin_indices { idx = -1 }
 
-    let parsed: Vec<InternalLocalLight> = []
     for i in 0..inputs.len() {
         let inp: view LocalLightInput = inputs[i]
         if !std.f64.is_finite(inp.x) || !std.f64.is_finite(inp.y) || !std.f64.is_finite(inp.z) { continue }
         if !std.f64.is_finite(inp.radius) || !(inp.radius > 0.05) || inp.radius > 200.0 { continue }
         if !std.f64.is_finite(inp.intensity) || !(inp.intensity > 0.001) { continue }
-        let rgb = parse_hex_linear_rgb(inp.color_hex.clone())
+        let (sr, sg, sb) = parse_hex_srgb_bytes(inp.color_hex)
+        let lr = srgb_to_linear(sr.to_f64() / 255.0)
+        let lg = srgb_to_linear(sg.to_f64() / 255.0)
+        let lb = srgb_to_linear(sb.to_f64() / 255.0)
         let raw_fa = if std.f64.is_finite(inp.flicker_amp) { inp.flicker_amp } else { 0.0 }
         let fa = if raw_fa < 0.0 { 0.0 } else if raw_fa > 0.65 { 0.65 } else { raw_fa }
         let ff = if std.f64.is_finite(inp.flicker_freq) && inp.flicker_freq > 0.0 { inp.flicker_freq } else { 0.0 }
         let ph = if std.f64.is_finite(inp.phase) { inp.phase } else { 0.0 }
         let pr = if std.f64.is_finite(inp.priority) { inp.priority } else { 0.0 }
-        parsed.push(InternalLocalLight {
+        m.lights.push(InternalLocalLight {
             id: inp.id.clone(),
             x: inp.x, y: inp.y, z: inp.z, radius: inp.radius,
-            r: rgb.0, g: rgb.1, b: rgb.2,
+            r: lr, g: lg, b: lb,
+            srgb_r: sr, srgb_g: sg, srgb_b: sb,
             base_intensity: inp.intensity,
             flicker_amp: fa, flicker_freq: ff, phase: ph,
             priority: pr, hero_shadow: inp.hero_shadow,
         })
     }
 
-    if parsed.len() > MAX_LOCAL_LIGHTS {
-        // Insertion sort by priority desc, then energy desc
-        for i in 1..parsed.len() {
+    if m.lights.len() > MAX_LOCAL_LIGHTS {
+        // Insertion sort by priority desc, then energy desc (in-place swap, zero string clones)
+        for i in 1..m.lights.len() {
             let j = i
-            while j > 0u64 && light_priority_better(parsed[j], parsed[j - 1u64]) {
-                let tmp = parsed[j].clone()
-                parsed[j] = parsed[j - 1u64].clone()
-                parsed[j - 1u64] = tmp
+            while j > 0u64 && light_priority_better(m.lights[j], m.lights[j - 1u64]) {
+                m.lights.swap(j, j - 1u64)
                 j = j - 1u64
             }
         }
-        while parsed.len() > MAX_LOCAL_LIGHTS {
-            let _ = parsed.try_pop()
+        while m.lights.len() > MAX_LOCAL_LIGHTS {
+            let _ = m.lights.try_pop()
         }
     }
 
@@ -223,39 +236,47 @@ pub fn LocalLightManager.set_lights(mut m: LocalLightManager, inputs: [LocalLigh
     let safe_max_x = if std.f64.is_finite(max_x) && max_x > safe_min_x + 1.0 { max_x } else { safe_min_x + 40.0 }
     let span_x = safe_max_x - safe_min_x
     let inv_bin_w = LIGHT_CLUSTER_BINS.to_f64() / span_x
+    let max_bin_f = (LIGHT_CLUSTER_BINS - 1u64).to_f64()
 
-    for i in 0..parsed.len() {
-        if parsed[i].flicker_amp > 0.001 { m.has_flicker = true }
-        m.lights.push(parsed[i].clone())
-    }
-
-    for b in 0..LIGHT_CLUSTER_BINS {
-        let blist: Vec<i32> = []
-        for i in 0..m.lights.len() {
-            let l: view InternalLocalLight = m.lights[i]
-            let b0 = std.f64.clamp(std.f64.floor((l.x - l.radius - safe_min_x) * inv_bin_w), 0.0, (LIGHT_CLUSTER_BINS - 1u64).to_f64()).to_u64()
-            let b1 = std.f64.clamp(std.f64.floor((l.x + l.radius - safe_min_x) * inv_bin_w), 0.0, (LIGHT_CLUSTER_BINS - 1u64).to_f64()).to_u64()
-            if b >= b0 && b <= b1 {
-                blist.push(i.to_i32())
-            }
-        }
-        if blist.len() > MAX_LIGHTS_PER_BIN {
-            for ii in 1..blist.len() {
-                let jj = ii
-                while jj > 0u64 && light_priority_better(m.lights[blist[jj].to_u64()], m.lights[blist[jj - 1u64].to_u64()]) {
-                    let t = blist[jj]
-                    blist[jj] = blist[jj - 1u64]
-                    blist[jj - 1u64] = t
-                    jj = jj - 1u64
+    // Inverted single-pass binning directly into m.bin_indices (zero temporary Vec allocations;
+    // preserves exact input order when bin <= MAX_LIGHTS_PER_BIN and sorts by priority only on overflow).
+    let bin_sorted: [bool; 64] = [false; 64]
+    for i in 0..m.lights.len() {
+        let l: view InternalLocalLight = m.lights[i]
+        if l.flicker_amp > 0.001 { m.has_flicker = true }
+        let b0 = std.f64.clamp(std.f64.floor((l.x - l.radius - safe_min_x) * inv_bin_w), 0.0, max_bin_f).to_u64()
+        let b1 = std.f64.clamp(std.f64.floor((l.x + l.radius - safe_min_x) * inv_bin_w), 0.0, max_bin_f).to_u64()
+        let li32 = i.to_i32()
+        for b in b0..(b1 + 1u64) {
+            let base = b * MAX_LIGHTS_PER_BIN
+            let cnt = m.bin_counts[b]
+            if cnt < MAX_LIGHTS_PER_BIN {
+                m.bin_indices[base + cnt] = li32
+                m.bin_counts[b] = cnt + 1u64
+            } else {
+                if !bin_sorted[b] {
+                    // First overflow in this bin: insertion-sort existing MAX_LIGHTS_PER_BIN entries by priority desc
+                    for ii in 1..MAX_LIGHTS_PER_BIN {
+                        let jj = ii
+                        while jj > 0u64 && light_priority_better(m.lights[m.bin_indices[base + jj].to_u64()], m.lights[m.bin_indices[base + jj - 1u64].to_u64()]) {
+                            let t = m.bin_indices[base + jj]
+                            m.bin_indices[base + jj] = m.bin_indices[base + jj - 1u64]
+                            m.bin_indices[base + jj - 1u64] = t
+                            jj = jj - 1u64
+                        }
+                    }
+                    bin_sorted[b] = true
+                }
+                let last_idx = m.bin_indices[base + MAX_LIGHTS_PER_BIN - 1u64].to_u64()
+                if light_priority_better(m.lights[i], m.lights[last_idx]) {
+                    let pos = MAX_LIGHTS_PER_BIN - 1u64
+                    while pos > 0u64 && light_priority_better(m.lights[i], m.lights[m.bin_indices[base + pos - 1u64].to_u64()]) {
+                        m.bin_indices[base + pos] = m.bin_indices[base + pos - 1u64]
+                        pos = pos - 1u64
+                    }
+                    m.bin_indices[base + pos] = li32
                 }
             }
-            while blist.len() > MAX_LIGHTS_PER_BIN {
-                let _ = blist.try_pop()
-            }
-        }
-        m.bin_counts[b] = blist.len()
-        for slot in 0..blist.len() {
-            m.bin_indices[b * MAX_LIGHTS_PER_BIN + slot] = blist[slot]
         }
     }
 

@@ -10,6 +10,61 @@ void main() {
   o_col = texture(u_tex, v_uv) * v_col;
 }`;
 
+function createGlShaderBatchCompiler(gl) {
+  const vsCache = new Map();
+  const fsCache = new Map();
+  const getShader = (type, src) => {
+    const cache = type === gl.VERTEX_SHADER ? vsCache : fsCache;
+    let sh = cache.get(src);
+    if (!sh) {
+      sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      cache.set(src, sh);
+    }
+    return sh;
+  };
+  return {
+    // Issue all compileShader + attachShader + linkProgram calls first so ANGLE/WebKit/Chrome
+    // can compile and link shaders in parallel across worker threads before we query LINK_STATUS.
+    linkBatch(specs) {
+      const progs = new Array(specs.length);
+      for (let i = 0; i < specs.length; i++) {
+        const [vsSrc, fsSrc] = specs[i];
+        const vs = getShader(gl.VERTEX_SHADER, vsSrc);
+        const fs = getShader(gl.FRAGMENT_SHADER, fsSrc);
+        const prog = gl.createProgram();
+        gl.attachShader(prog, vs);
+        gl.attachShader(prog, fs);
+        gl.linkProgram(prog);
+        progs[i] = prog;
+      }
+      for (let i = 0; i < progs.length; i++) {
+        const prog = progs[i];
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+          const [vsSrc, fsSrc] = specs[i];
+          const vs = vsCache.get(vsSrc);
+          const fs = fsCache.get(fsSrc);
+          const vsLog = vs && !gl.getShaderParameter(vs, gl.COMPILE_STATUS) ? gl.getShaderInfoLog(vs) : "";
+          const fsLog = fs && !gl.getShaderParameter(fs, gl.COMPILE_STATUS) ? gl.getShaderInfoLog(fs) : "";
+          const pLog = gl.getProgramInfoLog(prog) || "";
+          for (let j = 0; j < progs.length; j++) {
+            if (progs[j]) gl.deleteProgram(progs[j]);
+          }
+          throw new Error(vsLog || fsLog || pLog || "WebGL2 program link failed");
+        }
+      }
+      return progs;
+    },
+    dispose() {
+      for (const sh of vsCache.values()) gl.deleteShader(sh);
+      for (const sh of fsCache.values()) gl.deleteShader(sh);
+      vsCache.clear();
+      fsCache.clear();
+    },
+  };
+}
+
 function compileGlProgram(gl, vsSrc, fsSrc) {
   let vs = null;
   let fs = null;
@@ -17,14 +72,14 @@ function compileGlProgram(gl, vsSrc, fsSrc) {
   try {
     vs = gl.createShader(gl.VERTEX_SHADER);
     gl.shaderSource(vs, vsSrc); gl.compileShader(vs);
-    if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(vs));
     fs = gl.createShader(gl.FRAGMENT_SHADER);
     gl.shaderSource(fs, fsSrc); gl.compileShader(fs);
-    if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(fs));
     prog = gl.createProgram();
     gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-      const log = gl.getProgramInfoLog(prog);
+      const vsLog = !gl.getShaderParameter(vs, gl.COMPILE_STATUS) ? gl.getShaderInfoLog(vs) : "";
+      const fsLog = !gl.getShaderParameter(fs, gl.COMPILE_STATUS) ? gl.getShaderInfoLog(fs) : "";
+      const log = vsLog || fsLog || gl.getProgramInfoLog(prog);
       gl.deleteProgram(prog);
       prog = null;
       throw new Error(log);
@@ -1262,15 +1317,22 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
   let prog3 = null, prog3Inst = null, prog3SkinInst = null;
   let progSky = null, prog2 = null, progPfx = null;
   try {
-    progSh = compileGlProgram(gl, GLSL_M15_VS_SHADOW, GLSL_M15_FS_SHADOW);
-    progShInst = compileGlProgram(gl, GLSL_M15_VS_SHADOW_INST, GLSL_M15_FS_SHADOW);
-    progShSkinInst = compileGlProgram(gl, GLSL_M15_VS_SHADOW_SKIN_INST, GLSL_M15_FS_SHADOW);
-    prog3 = compileGlProgram(gl, GLSL_M15_VS_3D, GLSL_M15_FS_3D);
-    prog3Inst = compileGlProgram(gl, GLSL_M15_VS_3D_INST, GLSL_M15_FS_3D);
-    prog3SkinInst = compileGlProgram(gl, GLSL_M15_VS_3D_SKIN_INST, GLSL_M15_FS_3D);
-    progSky = compileGlProgram(gl, GLSL_M15_VS_SKY, GLSL_M15_FS_SKY);
-    prog2 = compileGlProgram(gl, GLSL_M15_VS_2D, GLSL_FS);
-    progPfx = compileGlProgram(gl, GLSL_M15_VS_POSTFX, GLSL_M15_FS_POSTFX);
+    const batchCompiler = createGlShaderBatchCompiler(gl);
+    try {
+      [progSh, progShInst, progShSkinInst, prog3, prog3Inst, prog3SkinInst, progSky, prog2, progPfx] = batchCompiler.linkBatch([
+        [GLSL_M15_VS_SHADOW, GLSL_M15_FS_SHADOW],
+        [GLSL_M15_VS_SHADOW_INST, GLSL_M15_FS_SHADOW],
+        [GLSL_M15_VS_SHADOW_SKIN_INST, GLSL_M15_FS_SHADOW],
+        [GLSL_M15_VS_3D, GLSL_M15_FS_3D],
+        [GLSL_M15_VS_3D_INST, GLSL_M15_FS_3D],
+        [GLSL_M15_VS_3D_SKIN_INST, GLSL_M15_FS_3D],
+        [GLSL_M15_VS_SKY, GLSL_M15_FS_SKY],
+        [GLSL_M15_VS_2D, GLSL_FS],
+        [GLSL_M15_VS_POSTFX, GLSL_M15_FS_POSTFX],
+      ]);
+    } finally {
+      batchCompiler.dispose();
+    }
   } catch (err) {
     for (const p of [progSh, progShInst, progShSkinInst, prog3, prog3Inst, prog3SkinInst, progSky, prog2, progPfx]) {
       if (p) gl.deleteProgram(p);
@@ -1960,19 +2022,27 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
               d.fsOff + d.fsLen <= src.byteLength) {
             let prog = null, progInst = null, progSh = null, progShInst = null;
             let progSkinInst = null, progShSkinInst = null;
+            const c3dBatch = createGlShaderBatchCompiler(gl);
             try {
               const vs = c3dDecoder.decode(src.subarray(d.vsOff, d.vsOff + d.vsLen));
               const vsi = c3dDecoder.decode(src.subarray(d.vsiOff, d.vsiOff + d.vsiLen));
               const fs = c3dDecoder.decode(src.subarray(d.fsOff, d.fsOff + d.fsLen));
-              prog = compileGlProgram(gl, vs, fs);
-              progInst = compileGlProgram(gl, vsi, fs);
-              progSh = compileGlProgram(gl, vs, GLSL_M15_FS_SHADOW);
-              progShInst = compileGlProgram(gl, vsi, GLSL_M15_FS_SHADOW);
               const hasSkin = (d.flags & 4) !== 0;
+              const specs = [
+                [vs, fs],
+                [vsi, fs],
+                [vs, GLSL_M15_FS_SHADOW],
+                [vsi, GLSL_M15_FS_SHADOW],
+              ];
               if (hasSkin) {
                 const vsiSkin = spliceGlslSkinned(vsi);
-                progSkinInst = compileGlProgram(gl, vsiSkin, fs);
-                progShSkinInst = compileGlProgram(gl, vsiSkin, GLSL_M15_FS_SHADOW);
+                specs.push([vsiSkin, fs], [vsiSkin, GLSL_M15_FS_SHADOW]);
+              }
+              const linked = c3dBatch.linkBatch(specs);
+              prog = linked[0]; progInst = linked[1]; progSh = linked[2]; progShInst = linked[3];
+              if (hasSkin) {
+                progSkinInst = linked[4];
+                progShSkinInst = linked[5];
                 bindSkinBonesBlock(progSkinInst);
                 bindSkinBonesBlock(progShSkinInst);
               }
@@ -1995,6 +2065,8 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
               }
               console.warn(`[fletch] WebGL2 shader3D ${d.slot}:${d.gen} compile failed:`, err?.message || err);
               c3dProgCache.set(skey, null);
+            } finally {
+              c3dBatch.dispose();
             }
           }
         }
@@ -2555,11 +2627,14 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
 
       // 1. Shadow depth FBO pass (single shadow map or 2-cascade side-by-side CSM atlas).
       if (ex.hasShadow && ex.shadowMapSize > 0) {
+        const prevShadowFbo = shadowFbo;
         ensureShadow(ex.shadowMapSize, ex.csmEnabled);
-        resetGlState();
-      c3dLastFlip.clear();
-      c3dLastEnv.clear();
-      c3dLastExtOff.clear();
+        if (shadowFbo !== prevShadowFbo) {
+          resetGlState();
+          c3dLastFlip.clear();
+          c3dLastEnv.clear();
+          c3dLastExtOff.clear();
+        }
         setFbo(shadowFbo);
         gl.viewport(0, 0, ex.csmEnabled ? shadowSize * 2 : shadowSize, shadowSize);
         gs.vpW = ex.csmEnabled ? shadowSize * 2 : shadowSize; gs.vpH = shadowSize;

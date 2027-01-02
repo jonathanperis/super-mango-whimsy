@@ -1953,8 +1953,13 @@ export class PropertyInspector {
     metricsBar.style.fontVariantNumeric = 'tabular-nums';
     metricsBar.style.color = 'var(--smw-text)';
 
+    let lastPhysGraphKey = '';
     const syncComparisonGraph = () => {
-      const curves = computePhysicsJumpCurves(this._store.level.physics || {});
+      const phys = this._store.level.physics || {};
+      const physKey = PHYSICS_FIELD_SPECS.map((s) => String(phys[s.key] ?? -1)).join('|');
+      if (physKey === lastPhysGraphKey) return;
+      lastPhysGraphKey = physKey;
+      const curves = computePhysicsJumpCurves(phys);
       svgHost.innerHTML = buildJumpComparisonSvgMarkup(curves);
       const svgEl = svgHost.children[0] as HTMLElement | undefined;
       if (svgEl) {

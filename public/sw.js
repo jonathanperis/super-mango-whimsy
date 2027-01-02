@@ -20,7 +20,12 @@ function offlineResponse() {
   });
 }
 
-async function trimBiomeCache(cache) {
+let biomeCacheWritesSinceTrim = 0;
+
+async function trimBiomeCache(cache, force = false) {
+  biomeCacheWritesSinceTrim += 1;
+  if (!force && biomeCacheWritesSinceTrim < 16) return;
+  biomeCacheWritesSinceTrim = 0;
   try {
     const keys = await cache.keys();
     if (keys.length <= MAX_BIOME_CACHE_ENTRIES) return;
@@ -143,7 +148,7 @@ self.addEventListener('message', (event) => {
               return cache.addAll([targetUrl]).catch(() => {});
             }),
           ),
-        ).then(() => trimBiomeCache(cache)),
+        ).then(() => trimBiomeCache(cache, true)),
       ),
     );
   }
@@ -239,24 +244,32 @@ self.addEventListener('fetch', (event) => {
   const isAsset = CACHEABLE_EXT.test(url.pathname) || url.pathname.includes('/audio/');
   if (!isAsset) return;
 
-  // Non-hashed static assets: partition models/textures/audio into LRU-bounded BIOME_CACHE_NAME
-  const targetCacheName = isBiomeRuntimeAssetPath(url.pathname) ? BIOME_CACHE_NAME : CACHE_NAME;
+  // Non-hashed static assets: partition models/textures/audio into LRU-bounded BIOME_CACHE_NAME.
+  // Serve biome assets cache-first so repeat visits do not launch 50+ concurrent re-downloads
+  // competing with the network-first Wasm binary; non-biome static assets keep SWR via waitUntil.
+  const isBiomeAsset = isBiomeRuntimeAssetPath(url.pathname);
+  const targetCacheName = isBiomeAsset ? BIOME_CACHE_NAME : CACHE_NAME;
   event.respondWith(
     caches.open(targetCacheName).then((cache) =>
       cache.match(req).then((cached) => {
+        if (isBiomeAsset && cached) return cached;
         const netPromise = fetch(req)
           .then((res) => {
             if (res && res.ok && res.type === 'basic') {
               cache
                 .put(req, res.clone())
-                .then(() => (targetCacheName === BIOME_CACHE_NAME ? trimBiomeCache(cache) : undefined))
+                .then(() => (isBiomeAsset ? trimBiomeCache(cache, false) : undefined))
                 .catch(() => {});
             }
             return res;
           })
           .catch(() => cached || offlineResponse());
 
-        return cached || netPromise;
+        if (cached) {
+          event.waitUntil(netPromise);
+          return cached;
+        }
+        return netPromise;
       }),
     ),
   );

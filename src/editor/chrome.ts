@@ -377,6 +377,21 @@ export class StudioChrome {
   private _ptPSwitchEl!: HTMLElement;
   private _ptPSwitchLabelEl!: HTMLElement;
   private _ptPSwitchFillEl!: HTMLElement;
+  private _ptLastHearts = -1;
+  private _ptLastCoins = -1;
+  private _ptLastTimeTenths = -1;
+  private _ptLastBestKey = '';
+  private _ptLastWonder: boolean | null = null;
+  private _ptLastCleared: boolean | null = null;
+  private _ptLastKeysKey = '';
+  private _ptLastWcKey = '';
+  private _ptLastCondKey = '';
+  private _ptLastPSwKey = '';
+  private _lastMutedBtnState: boolean | null = null;
+  private _lastValidatorPillKey = '';
+  private _lastLockUiKey = '';
+  private _lastOutlineStructKey = '';
+  private _outlineRowMap = new Map<string, HTMLButtonElement>();
 
   private readonly _minimap: CourseMinimap;
   private _inspector: PropertyInspector | null = null;
@@ -801,59 +816,109 @@ export class StudioChrome {
     }
 
     if (active && stats) {
-      if (this._ptHeartsEl) this._ptHeartsEl.textContent = String(stats.hearts);
-      if (this._ptCoinsEl) this._ptCoinsEl.textContent = String(stats.coins);
-      if (this._ptTimeEl) this._ptTimeEl.textContent = `${stats.timeSec.toFixed(1)}s`;
+      if (this._ptHeartsEl && stats.hearts !== this._ptLastHearts) {
+        this._ptLastHearts = stats.hearts;
+        this._ptHeartsEl.textContent = String(stats.hearts);
+      }
+      if (this._ptCoinsEl && stats.coins !== this._ptLastCoins) {
+        this._ptLastCoins = stats.coins;
+        this._ptCoinsEl.textContent = String(stats.coins);
+      }
+      const timeTenths = Math.max(0, Math.floor((Number.isFinite(stats.timeSec) ? stats.timeSec : 0) * 10 + 1e-6));
+      if (this._ptTimeEl && timeTenths !== this._ptLastTimeTenths) {
+        this._ptLastTimeTenths = timeTenths;
+        this._ptTimeEl.textContent = `${(timeTenths / 10).toFixed(1)}s`;
+      }
       if (this._ptBestEl) {
         const best = stats.bestClearTimeSec;
         const hasBest = typeof best === 'number' && Number.isFinite(best) && best >= 0;
-        this._ptBestEl.textContent = hasBest ? `Best: ${best.toFixed(1)}s` : 'Best: --';
-        this._ptBestEl.classList.toggle('has-best', hasBest);
+        const bestKey = hasBest ? best.toFixed(1) : '--';
+        if (bestKey !== this._ptLastBestKey) {
+          this._ptLastBestKey = bestKey;
+          this._ptBestEl.textContent = hasBest ? `Best: ${bestKey}s` : 'Best: --';
+          this._ptBestEl.classList.toggle('has-best', hasBest);
+        }
       }
-      if (this._ptWonderEl) this._ptWonderEl.classList.toggle('hidden', !stats.wonder);
-      if (this._ptClearEl) this._ptClearEl.classList.toggle('hidden', !stats.cleared);
+      const wonderNow = Boolean(stats.wonder);
+      if (this._ptWonderEl && wonderNow !== this._ptLastWonder) {
+        this._ptLastWonder = wonderNow;
+        this._ptWonderEl.classList.toggle('hidden', !wonderNow);
+      }
+      const clearedNow = Boolean(stats.cleared);
+      if (this._ptClearEl && clearedNow !== this._ptLastCleared) {
+        this._ptLastCleared = clearedNow;
+        this._ptClearEl.classList.toggle('hidden', !clearedNow);
+      }
       const keysEl = this._ptKeysEl;
       if (keysEl) {
         const totK = stats.totalKeys ?? 0;
         const gotK = stats.keysCollected ?? 0;
-        keysEl.classList.toggle('hidden', totK <= 0);
-        if (totK > 0) {
-          keysEl.textContent = `KEY ${gotK}/${totK}`;
-          keysEl.classList.toggle('is-met', gotK >= totK);
+        const keysKey = `${gotK}/${totK}`;
+        if (keysKey !== this._ptLastKeysKey) {
+          this._ptLastKeysKey = keysKey;
+          keysEl.classList.toggle('hidden', totK <= 0);
+          if (totK > 0) {
+            keysEl.textContent = `KEY ${gotK}/${totK}`;
+            keysEl.classList.toggle('is-met', gotK >= totK);
+          }
         }
       }
       const wcEl = this._ptWcEl;
       if (wcEl) {
         const totW = stats.totalWonderCoins ?? 0;
         const gotW = stats.wonderCoinsCollected ?? 0;
-        wcEl.classList.toggle('hidden', totW <= 0);
-        if (totW > 0) {
-          wcEl.textContent = `WC ${gotW}/${totW}`;
-          wcEl.classList.toggle('is-met', gotW >= totW);
+        const wcKey = `${gotW}/${totW}`;
+        if (wcKey !== this._ptLastWcKey) {
+          this._ptLastWcKey = wcKey;
+          wcEl.classList.toggle('hidden', totW <= 0);
+          if (totW > 0) {
+            wcEl.textContent = `WC ${gotW}/${totW}`;
+            wcEl.classList.toggle('is-met', gotW >= totW);
+          }
         }
       }
       const condEl = this._ptCondEl;
       if (condEl) {
         const lbl = stats.clearConditionLabel ?? '';
-        condEl.classList.toggle('hidden', !lbl);
-        if (lbl) {
-          condEl.textContent = lbl;
-          condEl.classList.toggle('is-met', Boolean(stats.clearConditionMet));
+        const met = Boolean(stats.clearConditionMet);
+        const condKey = `${lbl}|${met ? 1 : 0}`;
+        if (condKey !== this._ptLastCondKey) {
+          this._ptLastCondKey = condKey;
+          condEl.classList.toggle('hidden', !lbl);
+          if (lbl) {
+            condEl.textContent = lbl;
+            condEl.classList.toggle('is-met', met);
+          }
         }
       }
       const pSwEl = this._ptPSwitchEl;
       if (pSwEl) {
         const rem = stats.pSwitchRemainingSec ?? 0;
+        const remTenths = rem > 0 ? Math.max(1, Math.round(rem * 10)) : 0;
         const dur = Math.max(0.1, stats.pSwitchDurationSec ?? 8);
-        pSwEl.classList.toggle('hidden', rem <= 0);
-        if (rem > 0) {
-          const pct = Math.max(0, Math.min(100, (rem / dur) * 100));
-          if (this._ptPSwitchLabelEl) this._ptPSwitchLabelEl.textContent = `P ${rem.toFixed(1)}s`;
-          if (this._ptPSwitchFillEl) this._ptPSwitchFillEl.style.width = `${pct.toFixed(1)}%`;
-          pSwEl.classList.toggle('is-urgent', rem <= 2.0);
+        const pSwKey = remTenths > 0 ? `${remTenths}/${dur.toFixed(1)}` : '0';
+        if (pSwKey !== this._ptLastPSwKey) {
+          this._ptLastPSwKey = pSwKey;
+          pSwEl.classList.toggle('hidden', remTenths <= 0);
+          if (remTenths > 0) {
+            const pct = Math.max(0, Math.min(100, (rem / dur) * 100));
+            if (this._ptPSwitchLabelEl) this._ptPSwitchLabelEl.textContent = `P ${(remTenths / 10).toFixed(1)}s`;
+            if (this._ptPSwitchFillEl) this._ptPSwitchFillEl.style.width = `${pct.toFixed(1)}%`;
+            pSwEl.classList.toggle('is-urgent', rem <= 2.0);
+          }
         }
       }
     } else if (!active) {
+      this._ptLastHearts = -1;
+      this._ptLastCoins = -1;
+      this._ptLastTimeTenths = -1;
+      this._ptLastBestKey = '';
+      this._ptLastWonder = null;
+      this._ptLastCleared = null;
+      this._ptLastKeysKey = '';
+      this._ptLastWcKey = '';
+      this._ptLastCondKey = '';
+      this._ptLastPSwKey = '';
       this._ptKeysEl?.classList.add('hidden');
       this._ptWcEl?.classList.add('hidden');
       this._ptCondEl?.classList.add('hidden');
@@ -963,6 +1028,8 @@ export class StudioChrome {
   private _syncMuteButton(): void {
     if (!this._muteBtn) return;
     const muted = this._actions.isMuted ? this._actions.isMuted() : this._localMuted;
+    if (muted === this._lastMutedBtnState) return;
+    this._lastMutedBtnState = muted;
     this._muteBtn.classList.toggle('is-muted', muted);
     this._muteBtn.setAttribute('aria-pressed', String(muted));
     this._muteBtn.title = muted ? 'Unmute Studio Audio' : 'Mute Studio Audio';
@@ -3218,8 +3285,28 @@ export class StudioChrome {
     this._refreshOutlineList();
   }
 
+  private _syncOutlineSelection(): void {
+    const selSet = new Set<string>();
+    for (let i = 0; i < this._store.selection.length; i += 1) {
+      const s = this._store.selection[i];
+      selSet.add(`${s.kind}:${s.index}`);
+    }
+    this._outlineRowMap.forEach((row, key) => {
+      row.classList.toggle('active', selSet.has(key));
+    });
+  }
+
   private _refreshOutlineList(): void {
     if (!this._outlineListEl || !this._outlineCountEl) return;
+    const biomeId = resolveLevelBiomeId(this._store.level);
+    const fluidKind = resolveLevelFluidKind(this._store.level);
+    const structKey = `${this._store.levelVersion}|${this._outlineSearch}|${biomeId}|${fluidKind}`;
+    if (structKey === this._lastOutlineStructKey && this._outlineListEl.childElementCount > 0) {
+      this._syncOutlineSelection();
+      return;
+    }
+    this._lastOutlineStructKey = structKey;
+    this._outlineRowMap.clear();
     const matches = searchEntities(this._store.level, this._outlineSearch);
     this._outlineCountEl.textContent = `${matches.length} ${matches.length === 1 ? 'item' : 'items'}`;
     this._outlineListEl.innerHTML = '';
@@ -3234,8 +3321,11 @@ export class StudioChrome {
 
     const MAX_RENDER = 400;
     const slice = matches.slice(0, MAX_RENDER);
-    const biomeId = resolveLevelBiomeId(this._store.level);
-    const fluidKind = resolveLevelFluidKind(this._store.level);
+    const selSet = new Set<string>();
+    for (let i = 0; i < this._store.selection.length; i += 1) {
+      const s = this._store.selection[i];
+      selSet.add(`${s.kind}:${s.index}`);
+    }
     for (const item of slice) {
       const spec = ENTITY_CATALOG[item.kind];
       const accent = resolveBiomeEntityAccentColor(
@@ -3245,9 +3335,8 @@ export class StudioChrome {
         fluidKind,
       );
       const iconSvg = resolveBiomeEntityIconSvg(item.kind, biomeId, fluidKind) ?? spec?.iconSvg ?? '';
-      const isSelected = this._store.selection.some(
-        (s) => s.kind === item.ref.kind && s.index === item.ref.index,
-      );
+      const rowKey = `${item.ref.kind}:${item.ref.index}`;
+      const isSelected = selSet.has(rowKey);
       const row = document.createElement('button');
       row.type = 'button';
       row.className = `smw-outline-item${isSelected ? ' active' : ''}`;
@@ -3270,6 +3359,7 @@ export class StudioChrome {
           this._actions.onFocusEntity(item.ref);
         }
       });
+      this._outlineRowMap.set(rowKey, row);
       this._outlineListEl.appendChild(row);
     }
 
@@ -3486,9 +3576,14 @@ export class StudioChrome {
 
   private _syncLockUi(): void {
     const locked = this._store.isCreatorLocked;
+    const author = (this._store.level.creatorName ?? '').trim();
+    const onboardDismissed = readOnboardDismissed();
+    const lockUiKey = `${locked ? 1 : 0}|${this._playtestActive ? 1 : 0}|${onboardDismissed ? 1 : 0}|${author}`;
+    if (lockUiKey === this._lastLockUiKey) return;
+    this._lastLockUiKey = lockUiKey;
+
     this._shell.classList.toggle('is-creator-locked', locked);
 
-    const author = (this._store.level.creatorName ?? '').trim();
     if (this._lockBanner) {
       this._lockBanner.classList.toggle('hidden', !locked);
       this._lockBannerTitle.textContent = author
@@ -3501,7 +3596,7 @@ export class StudioChrome {
     }
 
     if (this._onboardStrip) {
-      this._onboardStrip.classList.toggle('hidden', locked || readOnboardDismissed());
+      this._onboardStrip.classList.toggle('hidden', locked || onboardDismissed);
     }
 
     if (this._lockOverlay) {
@@ -3576,17 +3671,25 @@ export class StudioChrome {
     // Validator Pill
     this._syncMuteButton();
     const issues = this._store.validation.issues;
-    const errors = issues.filter((i) => i.severity === 'error').length;
-    const warnings = issues.filter((i) => i.severity === 'warning').length;
-    if (errors > 0) {
-      this._validatorBtn.dataset.state = 'error';
-      this._validatorBtn.innerHTML = `${UI_ICONS.errorCircle}<span>${errors} Err${warnings > 0 ? ` · ${warnings} Warn` : ''}</span>`;
-    } else if (warnings > 0) {
-      this._validatorBtn.dataset.state = 'warn';
-      this._validatorBtn.innerHTML = `${UI_ICONS.warnTriangle}<span>${warnings} Warn</span>`;
-    } else {
-      this._validatorBtn.dataset.state = 'valid';
-      this._validatorBtn.innerHTML = `${UI_ICONS.check}<span>Valid</span>`;
+    let errors = 0;
+    let warnings = 0;
+    for (let i = 0; i < issues.length; i += 1) {
+      if (issues[i].severity === 'error') errors += 1;
+      else if (issues[i].severity === 'warning') warnings += 1;
+    }
+    const valPillKey = `${errors}:${warnings}`;
+    if (valPillKey !== this._lastValidatorPillKey) {
+      this._lastValidatorPillKey = valPillKey;
+      if (errors > 0) {
+        this._validatorBtn.dataset.state = 'error';
+        this._validatorBtn.innerHTML = `${UI_ICONS.errorCircle}<span>${errors} Err${warnings > 0 ? ` · ${warnings} Warn` : ''}</span>`;
+      } else if (warnings > 0) {
+        this._validatorBtn.dataset.state = 'warn';
+        this._validatorBtn.innerHTML = `${UI_ICONS.warnTriangle}<span>${warnings} Warn</span>`;
+      } else {
+        this._validatorBtn.dataset.state = 'valid';
+        this._validatorBtn.innerHTML = `${UI_ICONS.check}<span>Valid</span>`;
+      }
     }
 
     // Refresh Left Rail only when its visible signature changed & search isn't focused

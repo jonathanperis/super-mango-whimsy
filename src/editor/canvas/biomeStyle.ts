@@ -167,22 +167,29 @@ const BLUEPRINT_FLUID_BY_KIND: Record<
   },
 };
 
-/** Pure biome/fluid visual palette lookup for the Studio 2D Blueprint Canvas. */
+const BIOME_VISUAL_STYLE_CACHE = new Map<string, BlueprintBiomeVisualStyle>();
+
+/** Pure biome/fluid visual palette lookup for the Studio 2D Blueprint Canvas (memoized). */
 export function get2DBiomeVisualStyle(
   biomeId: BiomeId,
   fluidKind: FluidKind,
   materialOverride?: string | null,
 ): BlueprintBiomeVisualStyle {
   const matKey = typeof materialOverride === 'string' ? materialOverride.trim().toLowerCase() : '';
+  const cacheKey = `${biomeId}|${fluidKind}|${matKey}`;
+  const cached = BIOME_VISUAL_STYLE_CACHE.get(cacheKey);
+  if (cached) return cached;
   const terrain =
     (matKey && BLUEPRINT_TERRAIN_BY_MATERIAL[matKey]) ||
     BLUEPRINT_TERRAIN_BY_BIOME[biomeId] ||
     BLUEPRINT_TERRAIN_BY_BIOME.sunpetal_meadow;
   const fluid = BLUEPRINT_FLUID_BY_KIND[fluidKind] || BLUEPRINT_FLUID_BY_KIND.water;
-  return {
+  const style: BlueprintBiomeVisualStyle = {
     ...terrain,
     ...fluid,
   };
+  BIOME_VISUAL_STYLE_CACHE.set(cacheKey, style);
+  return style;
 }
 
 const BIOME_ICON_SVG_HEAD =

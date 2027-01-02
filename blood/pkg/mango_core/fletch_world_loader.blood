@@ -85,7 +85,7 @@ priv fn estimate_world_caps(lvl: view std.json.DocNode, gap_count: u64) -> (u64,
         + arr_len_or_zero(lvl, "spike_rows")
         + arr_len_or_zero(lvl, "spike_platforms") * 2u64
         + bodies
-    (std.num.clamp(colliders, 512u64, 8192u64), std.num.clamp(bodies, 128u64, 1024u64))
+    (std.num.clamp(colliders, 128u64, 8192u64), std.num.clamp(bodies, 24u64, 1024u64))
 }
 
 pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletchWorld {
@@ -311,7 +311,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                     let _ = spawn_static_box(mut w, x0 + tw * 0.5f32, floor_top + hy, -0.64f32, tw * 0.5f32, hy, 0.34f32, surf_id)
                     w.pillar_boxes.push(FwPillarBox { min_x: x0, max_x: x0 + tw, top_y })
                 }
-                w.surface_boxes.push(FwSurfaceBox { min_x: x0, max_x: x0 + tw, top_y, surface: sm })
+                w.surface_boxes.push(FwSurfaceBox { min_x: x0, max_x: x0 + tw, top_y, surface: sm, is_pillar: !is_terrace })
             }
         }
     }
@@ -528,6 +528,9 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
         }
     }
 
+    // Sync static broadphase once before bouncepad ground raycasts so queries use the QuadBVH
+    w.cw.sync_broadphase()
+
     // 6. Bouncepads (exact Three.js defaults: -380 / -536.25 / -700 px/s, narrow 16px cap contact)
     spawn_bouncepads_for_tier(mut w, lvl, "bouncepads_small", 7.9167f32, 0.18f32, 0.24f32, 0.22f32, FW_SENSOR_BOUNCE_SMALL, floor_top)
     spawn_bouncepads_for_tier(mut w, lvl, "bouncepads_medium", 11.1719f32, 0.20f32, 0.24f32, 0.24f32, FW_SENSOR_BOUNCE_MEDIUM, floor_top)
@@ -549,7 +552,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                     cx_px = tpx
                     cy_px = tpy
                 }
-                spawn_sensor_box_full(mut w, wx(cx_px.to_f64()).to_f32(), wy(cy_px.to_f64()).to_f32(), 0.08f32, 0.34f32, 0.34f32, 0.5f32, FW_SENSOR_COIN, 1.0f32, ch, uid_h, puid_h)
+                spawn_sensor_box_ex(mut w, wx(cx_px.to_f64()).to_f32(), wy(cy_px.to_f64()).to_f32(), 0.08f32, 0.34f32, 0.34f32, 0.5f32, FW_SENSOR_COIN, 1.0f32, ch, uid_h, puid_h, t_idx >= 0i32)
                 if t_idx >= 0i32 && w.sensors.len() > 0u64 {
                     let li = w.sensors.len() - 1u64
                     w.sensors[li].track_index = t_idx
@@ -718,21 +721,16 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let p0_px = p0_raw + 32.0f32
                 let p1_px = if p1_raw - p0_raw > 64.0f32 { p1_raw - 32.0f32 } else { p1_raw + 32.0f32 }
                 let surf_y = floor_top
-                if lvl.get("platforms") is .Some(plats) {
-                    for pi in 0..plats.len() {
-                        if plats.at(pi) is .Some(pv) {
-                            if fw_doc_str(pv, "surface", "") == "pillar" { continue }
-                            let px0 = fw_doc_f32(pv, "x", 0.0f32)
-                            let pw = fw_doc_u32(pv, "tile_width", 1u32).to_f32() * TILE_SIZE.to_f32()
-                            let th = fw_doc_u32(pv, "tile_height", 1u32).to_f32()
-                            if sx_px >= px0 - 2.0f32 && sx_px <= px0 + pw + 2.0f32 {
-                                let py = wy(platform_top_y(th.to_f64())).to_f32()
-                                if py > surf_y {
-                                    surf_y = py
-                                    p0_px = std.f32.max(p0_px, px0 + 12.0f32)
-                                    p1_px = std.f32.min(p1_px, px0 + pw - 12.0f32)
-                                }
-                            }
+                for pi in 0..w.surface_boxes.len() {
+                    let sb = w.surface_boxes[pi]
+                    if sb.is_pillar { continue }
+                    let px0 = px_from_wx(sb.min_x.to_f64()).to_f32()
+                    let px1 = px_from_wx(sb.max_x.to_f64()).to_f32()
+                    if sx_px >= px0 - 2.0f32 && sx_px <= px1 + 2.0f32 {
+                        if sb.top_y > surf_y {
+                            surf_y = sb.top_y
+                            p0_px = std.f32.max(p0_px, px0 + 12.0f32)
+                            p1_px = std.f32.min(p1_px, px1 - 12.0f32)
                         }
                     }
                 }
@@ -773,21 +771,16 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 let p1_px = if p1_raw - p0_raw > 64.0f32 { p1_raw - 32.0f32 } else { p1_raw + 32.0f32 }
                 let vx = wsize(fw_doc_f32(sp_n, "vx", 46.0f32).to_f64()).to_f32()
                 let surf_y = floor_top
-                if lvl.get("platforms") is .Some(plats) {
-                    for pi in 0..plats.len() {
-                        if plats.at(pi) is .Some(pv) {
-                            if fw_doc_str(pv, "surface", "") == "pillar" { continue }
-                            let px0 = fw_doc_f32(pv, "x", 0.0f32)
-                            let pw = fw_doc_u32(pv, "tile_width", 1u32).to_f32() * TILE_SIZE.to_f32()
-                            let th = fw_doc_u32(pv, "tile_height", 1u32).to_f32()
-                            if sx_c >= px0 - 2.0f32 && sx_c <= px0 + pw + 2.0f32 {
-                                let py = wy(platform_top_y(th.to_f64())).to_f32()
-                                if py > surf_y {
-                                    surf_y = py
-                                    p0_px = std.f32.max(p0_px, px0 + 12.0f32)
-                                    p1_px = std.f32.min(p1_px, px0 + pw - 12.0f32)
-                                }
-                            }
+                for pi in 0..w.surface_boxes.len() {
+                    let sb = w.surface_boxes[pi]
+                    if sb.is_pillar { continue }
+                    let px0 = px_from_wx(sb.min_x.to_f64()).to_f32()
+                    let px1 = px_from_wx(sb.max_x.to_f64()).to_f32()
+                    if sx_c >= px0 - 2.0f32 && sx_c <= px1 + 2.0f32 {
+                        if sb.top_y > surf_y {
+                            surf_y = sb.top_y
+                            p0_px = std.f32.max(p0_px, px0 + 12.0f32)
+                            p1_px = std.f32.min(p1_px, px1 - 12.0f32)
                         }
                     }
                 }
@@ -1134,6 +1127,33 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                 })
             }
         }
+    }
+
+    // Snapshot initial stage state once so reset_stage() restores in-place with zero JSON/BVH rebuilds.
+    w.start_pos = w.respawn_pos
+    w.sensor_inits = Vec.with_capacity(w.sensors.len())
+    for si in 0..w.sensors.len() {
+        w.sensor_inits.push(w.sensors[si].pos)
+    }
+    w.enemy_inits = Vec.with_capacity(w.enemies.len())
+    for ei in 0..w.enemies.len() {
+        let en = w.enemies[ei]
+        let ex = match w.pw.position(en.body) { .Some(ep) => ep.x, .None => en.x0 }
+        w.enemy_inits.push(FwEnemyInit {
+            x: ex,
+            y: en.y,
+            x0: en.x0,
+            x1: en.x1,
+            vx: en.vx,
+            base_y: en.base_y,
+            phase: en.phase,
+            hop_timer: en.hop_timer,
+            on_ground: en.on_ground,
+        })
+    }
+    w.flame_inits = Vec.with_capacity(w.flames.len())
+    for fi in 0..w.flames.len() {
+        w.flame_inits.push(w.flames[fi].timer)
     }
 
     w

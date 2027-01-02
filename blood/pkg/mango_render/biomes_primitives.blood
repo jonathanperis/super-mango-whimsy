@@ -68,6 +68,7 @@ pub struct OpaqueChunkGpu {
     pub min_x: f32
     pub max_x: f32
     pub min_z: f32
+    pub casts_shadow: bool = true
 }
 
 /// Bespoke smooth-shaded pre-merged per-biome architectural kits (`caps: []`, zero extra shaders).
@@ -75,6 +76,9 @@ pub struct OpaqueChunkGpu {
 /// orange fire flame, starburst goal halo, and ambient motes.
 pub struct BiomeKitGpu {
     pub opaque_chunks: Vec<OpaqueChunkGpu>
+    pub emissive_warm_chunks: Vec<OpaqueChunkGpu>
+    pub emissive_cool_chunks: Vec<OpaqueChunkGpu>
+    pub aurora_chunks: Vec<OpaqueChunkGpu>
     pub emissive_warm_gpu: fletch_core.GpuMeshId
     pub emissive_cool_gpu: fletch_core.GpuMeshId
     pub aurora_gpu: fletch_core.GpuMeshId
@@ -106,6 +110,9 @@ pub struct BiomeKitGpu {
 pub fn BiomeKitGpu.empty() -> BiomeKitGpu {
     BiomeKitGpu {
         opaque_chunks: [],
+        emissive_warm_chunks: [],
+        emissive_cool_chunks: [],
+        aurora_chunks: [],
         emissive_warm_gpu: fletch_core.GpuMeshId.NONE,
         emissive_cool_gpu: fletch_core.GpuMeshId.NONE,
         aurora_gpu: fletch_core.GpuMeshId.NONE,
@@ -143,9 +150,30 @@ pub fn BiomeKitGpu.unload(mut k: BiomeKitGpu) needs { fletch_3d.Draw3D } {
         }
     }
     k.opaque_chunks.clear()
-    if !k.emissive_warm_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.emissive_warm_gpu); k.emissive_warm_gpu = fletch_core.GpuMeshId.NONE }
-    if !k.emissive_cool_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.emissive_cool_gpu); k.emissive_cool_gpu = fletch_core.GpuMeshId.NONE }
-    if !k.aurora_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.aurora_gpu); k.aurora_gpu = fletch_core.GpuMeshId.NONE }
+    for ci in 0..k.emissive_warm_chunks.len() {
+        if !k.emissive_warm_chunks[ci].gpu.is_none() {
+            let _ = fletch_3d.unload_mesh_gpu(k.emissive_warm_chunks[ci].gpu)
+            k.emissive_warm_chunks[ci].gpu = fletch_core.GpuMeshId.NONE
+        }
+    }
+    k.emissive_warm_chunks.clear()
+    k.emissive_warm_gpu = fletch_core.GpuMeshId.NONE
+    for ci in 0..k.emissive_cool_chunks.len() {
+        if !k.emissive_cool_chunks[ci].gpu.is_none() {
+            let _ = fletch_3d.unload_mesh_gpu(k.emissive_cool_chunks[ci].gpu)
+            k.emissive_cool_chunks[ci].gpu = fletch_core.GpuMeshId.NONE
+        }
+    }
+    k.emissive_cool_chunks.clear()
+    k.emissive_cool_gpu = fletch_core.GpuMeshId.NONE
+    for ci in 0..k.aurora_chunks.len() {
+        if !k.aurora_chunks[ci].gpu.is_none() {
+            let _ = fletch_3d.unload_mesh_gpu(k.aurora_chunks[ci].gpu)
+            k.aurora_chunks[ci].gpu = fletch_core.GpuMeshId.NONE
+        }
+    }
+    k.aurora_chunks.clear()
+    k.aurora_gpu = fletch_core.GpuMeshId.NONE
     if !k.fire_flame_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.fire_flame_gpu); k.fire_flame_gpu = fletch_core.GpuMeshId.NONE }
     if !k.goal_halo_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.goal_halo_gpu); k.goal_halo_gpu = fletch_core.GpuMeshId.NONE }
     if !k.ambient_motes_gpu.is_none() { let _ = fletch_3d.unload_mesh_gpu(k.ambient_motes_gpu); k.ambient_motes_gpu = fletch_core.GpuMeshId.NONE }

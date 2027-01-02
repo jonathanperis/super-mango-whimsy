@@ -1274,11 +1274,12 @@ pub fn AssetBank.recolor_spider_for_biome(mut bank: AssetBank, biome: mango_core
 }
 
 pub fn SkinnedAsset.select_clip_quiet(mut asset: SkinnedAsset, name: str) -> bool {
-    if asset.desired_clip_name == name { return true }
+    if asset.active_clip_idx < asset.clips.len() && asset.clips[asset.active_clip_idx].name == name {
+        return true
+    }
     for i in 0..asset.clips.len() {
         if asset.clips[i].name == name {
             asset.active_clip_idx = i
-            asset.desired_clip_name = name.clone()
             asset.last_skin_time = -9999.0f32
             return true
         }
@@ -1759,6 +1760,66 @@ pub fn draw_flame_model(
         fletch_3d.set_material_maps_3d(p.pbr_maps)
         fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.ggx())
         fletch_3d.draw_mesh_gpu(p.gpu_mesh, world.mul(p.transform), p.texture, fletch_core.WHITE)
+    }
+}
+
+pub fn draw_flame_model_instanced_scratch(
+    m: view GpuModel,
+    instances: [fletch_3d.Instance3D],
+    is_fire: bool,
+    mut part_buf: Vec<fletch_3d.Instance3D>,
+) needs { fletch_3d.Draw3D } {
+    if instances.len() == 0u64 { return }
+    for i in 0..m.parts.len() {
+        let p: view GpuModelPart = m.parts[i]
+        let is_core = p.material.roughness <= 0.10f32 || (m.parts.len() >= 2u64 && i == 1u64)
+        let mat = if is_fire {
+            if is_core {
+                fletch_3d.Material3D {
+                    albedo: fletch_core.Rgba.rgb(255u8, 248u8, 220u8),
+                    metallic: 0.0f32, roughness: 0.12f32, specular: 0.10f32,
+                    emissive: fletch_core.Rgba.rgb(255u8, 228u8, 136u8),
+                    emissive_strength: 2.35f32,
+                }
+            } else {
+                fletch_3d.Material3D {
+                    albedo: fletch_core.Rgba.rgb(255u8, 90u8, 18u8),
+                    metallic: 0.0f32, roughness: 0.22f32, specular: 0.10f32,
+                    emissive: fletch_core.Rgba.rgb(255u8, 112u8, 22u8),
+                    emissive_strength: 1.45f32,
+                }
+            }
+        } else {
+            if is_core {
+                fletch_3d.Material3D {
+                    albedo: fletch_core.Rgba.rgb(234u8, 255u8, 255u8),
+                    metallic: 0.0f32, roughness: 0.12f32, specular: 0.10f32,
+                    emissive: fletch_core.Rgba.rgb(156u8, 244u8, 255u8),
+                    emissive_strength: 2.25f32,
+                }
+            } else {
+                fletch_3d.Material3D {
+                    albedo: fletch_core.Rgba.rgb(14u8, 164u8, 240u8),
+                    metallic: 0.0f32, roughness: 0.22f32, specular: 0.10f32,
+                    emissive: fletch_core.Rgba.rgb(26u8, 200u8, 255u8),
+                    emissive_strength: 1.35f32,
+                }
+            }
+        }
+        fletch_3d.set_material_3d(mat)
+        fletch_3d.set_material_maps_3d(p.pbr_maps)
+        fletch_3d.set_material_ext_3d(fletch_3d.Material3DExt.ggx())
+        let is_ident = p.transform == math.Mat4.IDENTITY
+        if is_ident {
+            fletch_3d.draw_mesh_gpu_instanced(p.gpu_mesh, instances, p.texture)
+        } else {
+            part_buf.clear()
+            for k in 0..instances.len() {
+                let inst: view fletch_3d.Instance3D = instances[k]
+                part_buf.push(fletch_3d.Instance3D.from_transform(inst.to_mat4().mul(p.transform), fletch_core.WHITE))
+            }
+            fletch_3d.draw_mesh_gpu_instanced(p.gpu_mesh, part_buf, p.texture)
+        }
     }
 }
 

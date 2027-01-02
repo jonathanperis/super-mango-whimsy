@@ -92,10 +92,15 @@ function makeCanvas(w: number, h: number): HTMLCanvasElement | null {
   return c;
 }
 
-function bakeRadialSprite(size: number, stops: Array<[number, string]>): HTMLCanvasElement | null {
-  const c = makeCanvas(size, size);
+function bakeRadialSprite(
+  size: number,
+  stops: Array<[number, string]>,
+  reuse?: HTMLCanvasElement | null,
+): HTMLCanvasElement | null {
+  const c = reuse && reuse.width === size && reuse.height === size ? reuse : makeCanvas(size, size);
   const gctx = c?.getContext('2d');
   if (!c || !gctx) return c;
+  gctx.clearRect(0, 0, size, size);
   const half = size * 0.5;
   const g = gctx.createRadialGradient(half, half, 0, half, half, half);
   for (const [off, col] of stops) g.addColorStop(off, col);
@@ -390,7 +395,11 @@ export class Diorama {
     const w = Math.max(1, Math.round(rect.width));
     const h = Math.max(1, Math.round(rect.height));
     const maxDpr = w < 640 ? 1.5 : 1;
-    this.dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    const nextDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    if (w === this.w && h === this.h && nextDpr === this.dpr && !this.cacheDirty) {
+      return;
+    }
+    this.dpr = nextDpr;
     this.w = w;
     this.h = h;
     this.canvas.width = Math.round(w * this.dpr);
@@ -700,20 +709,32 @@ export class Diorama {
     // 6. Celestial halo + disk + moon craters
     this.bakeCelestialSprite();
 
-    // 7. Ambient glow sprites (replaces all per-frame createRadialGradient calls)
+    // 7. Ambient glow sprites (reuses existing offscreen canvases to avoid per-frame canvas allocations during crossfades)
     const glowCol = lerpRgb(this.cur.accent, [255, 246, 160], 0.5);
-    this.glowSprite = bakeRadialSprite(48, [
-      [0, rgbToCss(glowCol, 0.9)],
-      [1, rgbToCss(glowCol, 0)],
-    ]);
-    this.coinGlowSprite = bakeRadialSprite(64, [
-      [0, this.c('accent', 0.4)],
-      [1, this.c('accent', 0)],
-    ]);
-    this.whimsyWashSprite = bakeRadialSprite(96, [
-      [0, this.c('glow', 0.22)],
-      [1, this.c('glow', 0)],
-    ]);
+    this.glowSprite = bakeRadialSprite(
+      48,
+      [
+        [0, rgbToCss(glowCol, 0.9)],
+        [1, rgbToCss(glowCol, 0)],
+      ],
+      this.glowSprite,
+    );
+    this.coinGlowSprite = bakeRadialSprite(
+      64,
+      [
+        [0, this.c('accent', 0.4)],
+        [1, this.c('accent', 0)],
+      ],
+      this.coinGlowSprite,
+    );
+    this.whimsyWashSprite = bakeRadialSprite(
+      96,
+      [
+        [0, this.c('glow', 0.22)],
+        [1, this.c('glow', 0)],
+      ],
+      this.whimsyWashSprite,
+    );
 
     this.hillsBakedPx = 999;
     this.auroraLastTime = -1;

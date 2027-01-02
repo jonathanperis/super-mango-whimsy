@@ -625,15 +625,30 @@ export function validateAndResolveWorldVolumes(level: LevelData, physics: Physic
     }
   }
 
-  // 5l. Coin-vs-coin minimum separation
+  // 5l. Coin-vs-coin minimum separation (X-sorted sweep-and-prune with squared-distance early reject)
   const resolvedCoins = resolved.coins || [];
-  for (let i = 0; i < resolvedCoins.length; i++) {
-    for (let j = i + 1; j < resolvedCoins.length; j++) {
-      const dist = Math.hypot(resolvedCoins[i].x - resolvedCoins[j].x, resolvedCoins[i].y - resolvedCoins[j].y);
-      if (dist < 22) {
-        overlaps.push(
-          `coins[${i}] at (${resolvedCoins[i].x},${resolvedCoins[i].y}) overlaps coins[${j}] at (${resolvedCoins[j].x},${resolvedCoins[j].y}) (dist=${dist.toFixed(1)}px)`,
-        );
+  if (resolvedCoins.length > 1) {
+    const coinOrder = new Array<number>(resolvedCoins.length);
+    for (let i = 0; i < resolvedCoins.length; i++) coinOrder[i] = i;
+    coinOrder.sort((a, b) => resolvedCoins[a].x - resolvedCoins[b].x || a - b);
+    for (let a = 0; a < coinOrder.length; a++) {
+      const ia = coinOrder[a];
+      const ca = resolvedCoins[ia];
+      for (let b = a + 1; b < coinOrder.length; b++) {
+        const ib = coinOrder[b];
+        const cb = resolvedCoins[ib];
+        const dx = cb.x - ca.x;
+        if (dx >= 22) break;
+        const dy = cb.y - ca.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < 484) {
+          const dist = Math.sqrt(d2);
+          const lo = ia < ib ? ia : ib;
+          const hi = ia < ib ? ib : ia;
+          overlaps.push(
+            `coins[${lo}] at (${resolvedCoins[lo].x},${resolvedCoins[lo].y}) overlaps coins[${hi}] at (${resolvedCoins[hi].x},${resolvedCoins[hi].y}) (dist=${dist.toFixed(1)}px)`,
+          );
+        }
       }
     }
   }
@@ -797,6 +812,8 @@ export function validateAndResolveWorldVolumes(level: LevelData, physics: Physic
     ...(resolved.bouncepads_high || []),
   ];
 
+  const bridgeAndFloatRects = [...bridgeRects, ...floatRects];
+
   pillars.forEach((p, idx) => {
     // 6a. Direct floor jump?
     if (p.h <= MANGO_MAX_JUMP_PX) return;
@@ -814,7 +831,7 @@ export function validateAndResolveWorldVolumes(level: LevelData, physics: Physic
     if (hasClimb) return;
 
     // 6c. Bridge or float platform leading cleanly onto pillar top?
-    const hasBridgeOrFloat = [...bridgeRects, ...floatRects].some(
+    const hasBridgeOrFloat = bridgeAndFloatRects.some(
       (r) => r.x1 >= p.x - 72 && r.x1 <= p.x + 12 && r.yTop - p.y <= MANGO_MAX_JUMP_PX,
     );
     if (hasBridgeOrFloat) return;

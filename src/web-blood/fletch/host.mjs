@@ -86,16 +86,29 @@ export function attachWebInputListeners(canvas, state = null, options = {}) {
     inp.touches.clear();
   };
   let curCanvas = canvas;
+  let cachedLeft = 0;
+  let cachedTop = 0;
+  let rectDirty = true;
+  const markRectDirty = () => { rectDirty = true; };
+  const readCanvasOrigin = () => {
+    if (rectDirty) {
+      const r = curCanvas?.getBoundingClientRect ? curCanvas.getBoundingClientRect() : null;
+      cachedLeft = r ? r.left : 0;
+      cachedTop = r ? r.top : 0;
+      rectDirty = false;
+    }
+  };
   const onMouseMove = (ev) => {
-    const r = curCanvas?.getBoundingClientRect ? curCanvas.getBoundingClientRect() : { left: 0, top: 0 };
-    inp.mouseX = ev.clientX - r.left;
-    inp.mouseY = ev.clientY - r.top;
+    readCanvasOrigin();
+    inp.mouseX = ev.clientX - cachedLeft;
+    inp.mouseY = ev.clientY - cachedTop;
     if (typeof ev.buttons === "number" && Number.isFinite(ev.buttons)) {
       inp.mouseButtons = ev.buttons & 31;
       inp.mouseDown = inp.mouseButtons !== 0;
     }
   };
   const onMouseDown = (ev) => {
+    rectDirty = true;
     if (typeof ev?.buttons === "number" && Number.isFinite(ev.buttons)) {
       inp.mouseButtons = ev.buttons & 31;
     } else if (Number.isInteger(ev?.button) && ev.button >= 0 && ev.button < 5) {
@@ -115,17 +128,28 @@ export function attachWebInputListeners(canvas, state = null, options = {}) {
     inp.wheelX = (inp.wheelX || 0) + (ev.deltaX || 0);
     inp.wheelY = (inp.wheelY || 0) + (ev.deltaY || 0);
   };
-  const updateTouches = (ev, active) => {
-    const r = curCanvas?.getBoundingClientRect ? curCanvas.getBoundingClientRect() : { left: 0, top: 0 };
+  const updateTouches = (ev, active, refreshRect) => {
+    if (refreshRect) rectDirty = true;
+    readCanvasOrigin();
     const list = ev.changedTouches || [];
     for (let i = 0; i < list.length; i++) {
       const t = list[i];
       if (!active) {
         inp.touches.delete(t.identifier);
-      } else if (inp.touches.has(t.identifier) || inp.touches.size < 10) {
-        const tx = t.clientX - r.left;
-        const ty = t.clientY - r.top;
-        inp.touches.set(t.identifier, { id: t.identifier | 0, x: Number.isFinite(tx) ? tx : 0, y: Number.isFinite(ty) ? ty : 0 });
+      } else {
+        const existing = inp.touches.get(t.identifier);
+        if (existing || inp.touches.size < 10) {
+          const tx = t.clientX - cachedLeft;
+          const ty = t.clientY - cachedTop;
+          const nx = Number.isFinite(tx) ? tx : 0;
+          const ny = Number.isFinite(ty) ? ty : 0;
+          if (existing) {
+            existing.x = nx;
+            existing.y = ny;
+          } else {
+            inp.touches.set(t.identifier, { id: t.identifier | 0, x: nx, y: ny });
+          }
+        }
       }
     }
     if (touchEmulatesMouse) {
@@ -136,10 +160,12 @@ export function attachWebInputListeners(canvas, state = null, options = {}) {
       }
     }
   };
-  const onTouchStart = (ev) => { if (ev.cancelable) ev.preventDefault(); updateTouches(ev, true); };
-  const onTouchMove = (ev) => { if (ev.cancelable) ev.preventDefault(); updateTouches(ev, true); };
-  const onTouchEnd = (ev) => { updateTouches(ev, false); };
-  const onTouchCancel = (ev) => { updateTouches(ev, false); };
+  const onTouchStart = (ev) => { if (ev.cancelable) ev.preventDefault(); updateTouches(ev, true, true); };
+  const onTouchMove = (ev) => { if (ev.cancelable) ev.preventDefault(); updateTouches(ev, true, false); };
+  const onTouchEnd = (ev) => { updateTouches(ev, false, false); };
+  const onTouchCancel = (ev) => { updateTouches(ev, false, false); };
+  win?.addEventListener?.("resize", markRectDirty);
+  win?.addEventListener?.("scroll", markRectDirty, { passive: true });
   win?.addEventListener?.("keydown", onKeyDown);
   win?.addEventListener?.("keyup", onKeyUp);
   const doc = typeof document !== "undefined" ? document : null;
@@ -257,9 +283,12 @@ export function attachWebInputListeners(canvas, state = null, options = {}) {
       if (!next || next === curCanvas) return;
       bindC(curCanvas, false);
       curCanvas = next;
+      rectDirty = true;
       bindC(curCanvas, true);
     },
     dispose() {
+      win?.removeEventListener?.("resize", markRectDirty);
+      win?.removeEventListener?.("scroll", markRectDirty);
       win?.removeEventListener?.("keydown", onKeyDown);
       win?.removeEventListener?.("keyup", onKeyUp);
       win?.removeEventListener?.("blur", onBlur);

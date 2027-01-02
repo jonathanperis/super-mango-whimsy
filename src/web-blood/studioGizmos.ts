@@ -368,6 +368,7 @@ export class BloodStudioGizmoOverlay {
   private _spaceHeld = false;
   private _activeDrag: ActiveDrag | null = null;
   private _activePointerId: number | null = null;
+  private _cachedRect: DOMRect | null = null;
   private _disposed = false;
 
   constructor(host: HTMLElement, store: EditorStore, cb: BloodStudioGizmoCallbacks) {
@@ -384,12 +385,14 @@ export class BloodStudioGizmoOverlay {
     this.canvas.addEventListener('pointermove', this._onPointerMove);
     this.canvas.addEventListener('pointerup', this._onPointerUp);
     this.canvas.addEventListener('pointercancel', this._onPointerUp);
+    this.canvas.addEventListener('pointerenter', this._invalidateRect);
     this.canvas.addEventListener('pointerleave', this._onPointerLeave);
     this.canvas.addEventListener('contextmenu', this._onContextMenu);
     this.canvas.addEventListener('wheel', this._onWheel, { passive: false });
     window.addEventListener('keydown', this._onWindowKeyDown);
     window.addEventListener('keyup', this._onWindowKeyUp);
     window.addEventListener('blur', this._onWindowBlur);
+    window.addEventListener('scroll', this._invalidateRect, { passive: true, capture: true });
     this.resize();
   }
 
@@ -454,8 +457,13 @@ export class BloodStudioGizmoOverlay {
   }
 
   setPhysicsDebug(enabled: boolean, snapshot?: BloodPhysicsDebugSnapshot | null): void {
-    this._physicsDebugEnabled = Boolean(enabled);
-    this._physicsDebugSnap = snapshot ?? null;
+    const nextEnabled = Boolean(enabled);
+    const nextSnap = snapshot ?? null;
+    if (!nextEnabled && !this._physicsDebugEnabled && this._physicsDebugSnap === null) {
+      return;
+    }
+    this._physicsDebugEnabled = nextEnabled;
+    this._physicsDebugSnap = nextSnap;
     this.render();
   }
 
@@ -496,6 +504,7 @@ export class BloodStudioGizmoOverlay {
   resize(): void {
     const parent = this.canvas.parentElement;
     const rect = parent ? parent.getBoundingClientRect() : this.canvas.getBoundingClientRect();
+    this._cachedRect = null;
     const w = Math.max(1, Math.round(rect.width));
     const h = Math.max(1, Math.round(rect.height));
     const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
@@ -549,43 +558,66 @@ export class BloodStudioGizmoOverlay {
 
   private _drawGhostTrail(ctx: CanvasRenderingContext2D, cam: BloodStudioCamera, pts: readonly GhostPoint[]): void {
     if (pts.length < 2) return;
+    ctx.save();
+    ctx.lineWidth = 2.4;
+    let activeColor = '';
+    const landDots: Array<{ x: number; y: number }> = [];
+    const apexDots: Array<{ x: number; y: number }> = [];
+    let prevPt = worldPxToScreen(cam, pts[0].x, pts[0].y, 0.12);
+
     for (let i = 1; i < pts.length; i++) {
       const prev = pts[i - 1];
       const cur = pts[i];
-      const a = worldPxToScreen(cam, prev.x, prev.y, 0.12);
       const b = worldPxToScreen(cam, cur.x, cur.y, 0.12);
+      const a = prevPt;
+      prevPt = b;
       if (!a || !b) continue;
-      ctx.save();
-      ctx.strokeStyle = cur.wonder
+      const color = cur.wonder
         ? 'rgba(192, 132, 252, 0.85)'
         : cur.onGround
           ? 'rgba(56, 189, 248, 0.82)'
           : 'rgba(251, 191, 36, 0.85)';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
+      if (color !== activeColor) {
+        if (activeColor) ctx.stroke();
+        activeColor = color;
+        ctx.strokeStyle = color;
+        ctx.beginPath();
+      }
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
-      ctx.stroke();
 
-      // Landing dot
       if (!prev.onGround && cur.onGround) {
-        ctx.fillStyle = '#34d399';
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, 3.2, 0, Math.PI * 2);
-        ctx.fill();
+        landDots.push(b);
       }
-      // Jump apex dot (local minimum Y while airborne)
       if (i < pts.length - 1 && !cur.onGround && cur.y <= prev.y && cur.y < pts[i + 1].y) {
-        ctx.fillStyle = '#fef08a';
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 1;
+        apexDots.push(b);
+      }
+    }
+    if (activeColor) ctx.stroke();
+
+    if (landDots.length > 0) {
+      ctx.fillStyle = '#34d399';
+      ctx.beginPath();
+      for (let i = 0; i < landDots.length; i++) {
+        const d = landDots[i];
+        ctx.moveTo(d.x + 3.2, d.y);
+        ctx.arc(d.x, d.y, 3.2, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    }
+    if (apexDots.length > 0) {
+      ctx.fillStyle = '#fef08a';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < apexDots.length; i++) {
+        const d = apexDots[i];
         ctx.beginPath();
-        ctx.arc(b.x, b.y, 3.2, 0, Math.PI * 2);
+        ctx.arc(d.x, d.y, 3.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
-      ctx.restore();
     }
+    ctx.restore();
   }
 
   private _drawPhysicsDebugOverlay(ctx: CanvasRenderingContext2D, cam: BloodStudioCamera, snap: BloodPhysicsDebugSnapshot): void {
@@ -1024,8 +1056,12 @@ export class BloodStudioGizmoOverlay {
     ctx.restore();
   }
 
+  private readonly _invalidateRect = (): void => {
+    this._cachedRect = null;
+  };
+
   private _localPointer(ev: PointerEvent): { sx: number; sy: number } {
-    const rect = this.canvas.getBoundingClientRect();
+    const rect = this._cachedRect ?? (this._cachedRect = this.canvas.getBoundingClientRect());
     return { sx: ev.clientX - rect.left, sy: ev.clientY - rect.top };
   }
 
@@ -1334,6 +1370,9 @@ export class BloodStudioGizmoOverlay {
     if (!hit) return;
 
     if (!this._activeDrag) {
+      const prevHoverRef = this._hoverRef;
+      const prevHandleKind = this._hoveredHandleKind;
+      const prevHit = this._hoverHit;
       this._hoveredHandleKind = null;
       this._hoveredHandleCursor = null;
       if (this._enabled && this._store.tool === 'select' && this._store.selection.length === 1) {
@@ -1355,7 +1394,20 @@ export class BloodStudioGizmoOverlay {
       this._hoverRef = this._enabled
         ? hitTestEntitiesInLevel(this._store.level, this._store.layerVisible, this._store.layerLocked, hit.rawX, hit.rawY, 1.0, false, false)
         : null;
-      this.render();
+      const toolHasGhost =
+        this._store.tool === 'place' ||
+        this._store.tool === 'paint' ||
+        this._store.tool === 'prefab' ||
+        this._store.tool === 'play_cursor';
+      const hoverRefChanged =
+        (prevHoverRef === null) !== (this._hoverRef === null) ||
+        (prevHoverRef !== null &&
+          this._hoverRef !== null &&
+          (prevHoverRef.kind !== this._hoverRef.kind || prevHoverRef.index !== this._hoverRef.index));
+      const ghostMoved = toolHasGhost && (!prevHit || prevHit.x !== hit.x || prevHit.y !== hit.y);
+      if (hoverRefChanged || prevHandleKind !== this._hoveredHandleKind || ghostMoved) {
+        this.render();
+      }
       return;
     }
 
@@ -1436,12 +1488,14 @@ export class BloodStudioGizmoOverlay {
     this.canvas.removeEventListener('pointermove', this._onPointerMove);
     this.canvas.removeEventListener('pointerup', this._onPointerUp);
     this.canvas.removeEventListener('pointercancel', this._onPointerUp);
+    this.canvas.removeEventListener('pointerenter', this._invalidateRect);
     this.canvas.removeEventListener('pointerleave', this._onPointerLeave);
     this.canvas.removeEventListener('contextmenu', this._onContextMenu);
     this.canvas.removeEventListener('wheel', this._onWheel);
     window.removeEventListener('keydown', this._onWindowKeyDown);
     window.removeEventListener('keyup', this._onWindowKeyUp);
     window.removeEventListener('blur', this._onWindowBlur);
+    window.removeEventListener('scroll', this._invalidateRect, true);
     this.canvas.remove();
   }
 }

@@ -1719,7 +1719,7 @@ export function createM15CustomShaderPipes(device, layouts, caches) {
     v3Layout, instLayout, tangLayout, skinLayout, c2dVLayout, c2dQuadVLayout,
     gpuDepthCmps, gpuCullModes, c3dPipeLayout, c3dSkinPipeLayout, c2dPipeLayout,
   } = layouts;
-  const { c3dShaderCache, c2dShaderCache, c3dDynPipeCache } = caches;
+  const { c3dShaderCache, c2dShaderCache } = caches;
   const getC3dShadowPipes = (slot, gen) => {
     const skey = shaderCacheKey(slot, gen);
     const entry = c3dShaderCache.get(skey);
@@ -1773,10 +1773,6 @@ export function createM15CustomShaderPipes(device, layouts, caches) {
         depthStencil: { format: depthFmt, depthWriteEnabled: !dnw, depthCompare: gpuDepthCmps[dt] || "less" },
       });
       byInt.set(key, p);
-      if (c3dDynPipeCache && entry.dynKeys) {
-        c3dDynPipeCache.set(key, p);
-        entry.dynKeys.push(key);
-      }
     }
     return p;
   };

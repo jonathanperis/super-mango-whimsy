@@ -4,7 +4,7 @@
  * Super Mango Whimsy Studio (`/editor/`).
  */
 import { getAssetRoot } from '../core/assetBase';
-import { loadJsonStorage, removeStorageItem, saveJsonStorage } from '../core/storage';
+import { loadJsonStorage, loadRawStorage, removeStorageItem, saveJsonStorage } from '../core/storage';
 import {
   ensureLevelCreatorSeal,
   getCreatorKeyForSeal,
@@ -36,7 +36,6 @@ import {
   utf8FatalDecoder,
   validateThumbnailDataUrl,
 } from './codecShared';
-import { CREATORS_PLAYGROUND } from './creatorsPlayground';
 import type {
   AxeTrapData,
   BirdData,
@@ -1455,7 +1454,7 @@ export function importLevelFromJson(raw: string): LevelData {
   if (typeof raw !== 'string' || !raw.trim()) {
     throw new Error('Level JSON input is empty.');
   }
-  if (new TextEncoder().encode(raw).byteLength > MAX_LEVEL_INFLATED_BYTES) {
+  if (encodeUtf8(raw).byteLength > MAX_LEVEL_INFLATED_BYTES) {
     throw new Error(`Level JSON exceeds maximum allowed size (${MAX_LEVEL_INFLATED_BYTES} bytes).`);
   }
   let parsed: unknown;
@@ -1569,7 +1568,7 @@ export function exportLevelAsTypeScript(level: LevelData, opts?: ExportTypeScrip
       : './types';
   const safeDocName = norm.name.replace(/\*\//g, '* /');
   const referenceNote =
-    norm.id === CREATORS_PLAYGROUND.id
+    norm.id === '00_sandbox_01'
       ? 'Compatible with CREATORS_PLAYGROUND stage schema.'
       : 'Exported from Super Mango Whimsy Studio.';
   const docLines =
@@ -1632,9 +1631,30 @@ function normalizeSavedEntry(raw: unknown): SavedStageEntry | null {
   return entry;
 }
 
+let _libraryCacheRaw: string | null | undefined = undefined;
+let _libraryCacheEntries: SavedStageEntry[] = [];
+
 function readLibraryRaw(): SavedStageEntry[] {
-  const rawList = loadJsonStorage<unknown>(EDITOR_LIBRARY_STORAGE_KEY, []);
-  if (!Array.isArray(rawList)) return [];
+  const rawStr = loadRawStorage(EDITOR_LIBRARY_STORAGE_KEY);
+  if (rawStr === _libraryCacheRaw) {
+    return _libraryCacheEntries.slice();
+  }
+  _libraryCacheRaw = rawStr;
+  if (!rawStr) {
+    _libraryCacheEntries = [];
+    return [];
+  }
+  let rawList: unknown;
+  try {
+    rawList = JSON.parse(rawStr);
+  } catch {
+    _libraryCacheEntries = [];
+    return [];
+  }
+  if (!Array.isArray(rawList)) {
+    _libraryCacheEntries = [];
+    return [];
+  }
   const entries: SavedStageEntry[] = [];
   const seen = new Set<string>();
   for (let i = 0; i < rawList.length; i++) {
@@ -1644,7 +1664,8 @@ function readLibraryRaw(): SavedStageEntry[] {
       entries.push(entry);
     }
   }
-  return entries;
+  _libraryCacheEntries = entries;
+  return entries.slice();
 }
 
 let _lastLibrarySaveOk = true;
@@ -1655,6 +1676,7 @@ export function wasLastLibrarySaveOk(): boolean {
 
 function writeLibrary(entries: SavedStageEntry[]): boolean {
   _lastLibrarySaveOk = saveJsonStorage(EDITOR_LIBRARY_STORAGE_KEY, entries);
+  _libraryCacheRaw = undefined;
   return _lastLibrarySaveOk;
 }
 
