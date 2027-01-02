@@ -22,6 +22,10 @@ pub struct WorldInteractionField {
     pub min_z: f64
     pub biome_kind: f64
     has_active_cells: bool
+    dirty_min_x: u64 = 0u64
+    dirty_max_x: u64 = 0u64
+    dirty_min_z: u64 = 0u64
+    dirty_max_z: u64 = 0u64
     step_foot_toggle: f64
     has_last_foot_x: bool
     last_foot_x: f64
@@ -84,8 +88,26 @@ pub fn WorldInteractionField.reset(mut f: WorldInteractionField) {
     f.has_last_foot_x = false
     f.last_foot_x = 0.0
     f.has_active_cells = false
+    f.dirty_min_x = 0u64
+    f.dirty_max_x = 0u64
+    f.dirty_min_z = 0u64
+    f.dirty_max_z = 0u64
     f.dirty = true
     clear_field_buf(mut f.data)
+}
+
+priv fn expand_dirty_bounds(mut f: WorldInteractionField, x0: u64, x1: u64, z0: u64, z1: u64) {
+    if !f.has_active_cells {
+        f.dirty_min_x = x0
+        f.dirty_max_x = x1
+        f.dirty_min_z = z0
+        f.dirty_max_z = z1
+    } else {
+        if x0 < f.dirty_min_x { f.dirty_min_x = x0 }
+        if x1 > f.dirty_max_x { f.dirty_max_x = x1 }
+        if z0 < f.dirty_min_z { f.dirty_min_z = z0 }
+        if z1 > f.dirty_max_z { f.dirty_max_z = z1 }
+    }
 }
 
 priv fn scroll_to_center(mut f: WorldInteractionField, center_x: f64, center_z: f64) {
@@ -147,6 +169,12 @@ priv fn scroll_to_center(mut f: WorldInteractionField, center_x: f64, center_z: 
         }
         y = y + y_step
     }
+    if f.has_active_cells {
+        f.dirty_min_x = 0u64
+        f.dirty_max_x = INTERACTION_FIELD_W - 1u64
+        f.dirty_min_z = 0u64
+        f.dirty_max_z = INTERACTION_FIELD_H - 1u64
+    }
     f.dirty = true
 }
 
@@ -157,34 +185,50 @@ pub fn WorldInteractionField.step_decay(mut f: WorldInteractionField, dt: f64) {
     let trail_keep = std.f64.exp(-clamped_dt / 4.2)
     let ripple_keep = std.f64.exp(-clamped_dt / 1.0)
     let any_active = false
-    let n = f.data.len()
-    let i: u64 = 0u64
-    while i + 3u64 < n {
-        let bx = f.data[i].to_i32() - 128
-        let bz = f.data[i + 1u64].to_i32() - 128
-        let tr = f.data[i + 2u64].to_i32()
-        let rp = f.data[i + 3u64].to_i32()
-        if bx == 0 && bz == 0 && tr == 0 && rp == 0 {
-            i = i + 4u64
-            continue
-        }
-        let abx = if bx < 0 { -bx } else { bx }
-        let abz = if bz < 0 { -bz } else { bz }
-        let nbx = if abx <= 1 && tr < 6 { 0 } else { std.f64.trunc(bx.to_f64() * bend_keep).to_i32() }
-        let nbz = if abz <= 1 && tr < 6 { 0 } else { std.f64.trunc(bz.to_f64() * bend_keep).to_i32() }
-        let ntr = if tr <= 1 { 0 } else { std.f64.floor(tr.to_f64() * trail_keep).to_i32() }
-        let nrp = if rp <= 2 { 0 } else { std.f64.floor(rp.to_f64() * ripple_keep).to_i32() }
+    let next_min_x = INTERACTION_FIELD_W
+    let next_max_x = 0u64
+    let next_min_z = INTERACTION_FIELD_H
+    let next_max_z = 0u64
+    let z0 = std.num.min(f.dirty_min_z, INTERACTION_FIELD_H - 1u64)
+    let z1 = std.num.min(f.dirty_max_z, INTERACTION_FIELD_H - 1u64)
+    let x0 = std.num.min(f.dirty_min_x, INTERACTION_FIELD_W - 1u64)
+    let x1 = std.num.min(f.dirty_max_x, INTERACTION_FIELD_W - 1u64)
+    for z in z0..(z1 + 1u64) {
+        let row_base = z * INTERACTION_FIELD_W * 4u64
+        for x in x0..(x1 + 1u64) {
+            let i = row_base + x * 4u64
+            let bx = f.data[i].to_i32() - 128
+            let bz = f.data[i + 1u64].to_i32() - 128
+            let tr = f.data[i + 2u64].to_i32()
+            let rp = f.data[i + 3u64].to_i32()
+            if bx == 0 && bz == 0 && tr == 0 && rp == 0 { continue }
+            let abx = if bx < 0 { -bx } else { bx }
+            let abz = if bz < 0 { -bz } else { bz }
+            let nbx = if abx <= 1 && tr < 6 { 0 } else { std.f64.trunc(bx.to_f64() * bend_keep).to_i32() }
+            let nbz = if abz <= 1 && tr < 6 { 0 } else { std.f64.trunc(bz.to_f64() * bend_keep).to_i32() }
+            let ntr = if tr <= 1 { 0 } else { std.f64.floor(tr.to_f64() * trail_keep).to_i32() }
+            let nrp = if rp <= 2 { 0 } else { std.f64.floor(rp.to_f64() * ripple_keep).to_i32() }
 
-        f.data[i] = (128 + nbx).to_u8()
-        f.data[i + 1u64] = (128 + nbz).to_u8()
-        f.data[i + 2u64] = ntr.to_u8()
-        f.data[i + 3u64] = nrp.to_u8()
-        if nbx != 0 || nbz != 0 || ntr != 0 || nrp != 0 {
-            any_active = true
+            f.data[i] = (128 + nbx).to_u8()
+            f.data[i + 1u64] = (128 + nbz).to_u8()
+            f.data[i + 2u64] = ntr.to_u8()
+            f.data[i + 3u64] = nrp.to_u8()
+            if nbx != 0 || nbz != 0 || ntr != 0 || nrp != 0 {
+                any_active = true
+                if x < next_min_x { next_min_x = x }
+                if x > next_max_x { next_max_x = x }
+                if z < next_min_z { next_min_z = z }
+                if z > next_max_z { next_max_z = z }
+            }
         }
-        i = i + 4u64
     }
     f.has_active_cells = any_active
+    if any_active {
+        f.dirty_min_x = next_min_x
+        f.dirty_max_x = next_max_x
+        f.dirty_min_z = next_min_z
+        f.dirty_max_z = next_max_z
+    }
     f.dirty = true
 }
 
@@ -231,6 +275,7 @@ pub fn WorldInteractionField.stamp_player(
             0.0
         }
 
+        let stamped_any = false
         for z in z0..(z1 + 1u64) {
             let dz = (z.to_f64() + 0.5) * TEXEL_H + f.min_z - foot_z
             for x in x0..(x1 + 1u64) {
@@ -258,8 +303,12 @@ pub fn WorldInteractionField.stamp_player(
                     let stamp_ripple = clamp_u8(soft * ripple_boost * 220.0)
                     if stamp_ripple > f.data[idx + 3u64] { f.data[idx + 3u64] = stamp_ripple }
                 }
-                f.has_active_cells = true
+                stamped_any = true
             }
+        }
+        if stamped_any {
+            expand_dirty_bounds(mut f, x0, x1, z0, z1)
+            f.has_active_cells = true
         }
         f.dirty = true
     }
@@ -288,6 +337,7 @@ pub fn WorldInteractionField.stamp_impulse(
     let z0 = std.f64.max(0.0, std.f64.floor(gz_center - radius / TEXEL_H)).to_u64()
     let z1 = std.f64.min((INTERACTION_FIELD_H - 1u64).to_f64(), std.f64.ceil(gz_center + radius / TEXEL_H)).to_u64()
 
+    let stamped_any = false
     for z in z0..(z1 + 1u64) {
         let dz = (z.to_f64() + 0.5) * TEXEL_H + f.min_z - wz
         for x in x0..(x1 + 1u64) {
@@ -307,9 +357,13 @@ pub fn WorldInteractionField.stamp_impulse(
             if tr > f.data[idx + 2u64] { f.data[idx + 2u64] = tr }
             let rp = clamp_u8(ring * s * 255.0)
             if rp > f.data[idx + 3u64] { f.data[idx + 3u64] = rp }
-            f.has_active_cells = true
-            f.dirty = true
+            stamped_any = true
         }
+    }
+    if stamped_any {
+        expand_dirty_bounds(mut f, x0, x1, z0, z1)
+        f.has_active_cells = true
+        f.dirty = true
     }
 }
 

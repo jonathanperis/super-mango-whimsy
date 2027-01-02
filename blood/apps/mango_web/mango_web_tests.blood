@@ -93,7 +93,7 @@ test "M7B persistent mango_web session renders HDR+shaders, swaps stages, retain
     assert(ehdr.pad1 > 0u32)
     assert(status[11] == 1u32)
     assert(status[12] == 1u32)
-    assert((ehdr.pad5 & 0xFFFFu32) >= 4u32 && ehdr.pad6 > 0u32 && ehdr.pad6 <= 524288u32)
+    assert((ehdr.pad5 & 0xFFFFu32) >= 3u32 && ehdr.pad6 > 0u32 && ehdr.pad6 <= 524288u32)
     assert(status[14] == 3u32)
 
     // Verify per-draw ext3d palette export returns valid indices

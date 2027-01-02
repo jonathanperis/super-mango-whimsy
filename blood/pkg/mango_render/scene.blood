@@ -79,8 +79,10 @@ pub struct DioramaRenderer {
     pub light_mgr: mango_core.LocalLightManager
     pub interaction: mango_core.WorldInteractionField
     pub interaction_tex: fletch_core.TextureId
+    pub interaction_img: image.Image
     pub env_map_tex: fletch_core.TextureId
     pub wonder_env_map_tex: fletch_core.TextureId
+    pub dummy_fw: Option<mango_core.MangoFletchWorld> = .None
     pub rt_scene: fletch_core.RenderTextureId
     pub rt_post_a: fletch_core.RenderTextureId
     pub rt_post_b: fletch_core.RenderTextureId
@@ -839,15 +841,15 @@ priv fn linear_to_srgb_byte(v: f64) -> u8 {
 }
 
 pub fn build_extra_lights_for_focus_budget(mgr: view mango_core.LocalLightManager, focus_x: f64, max_lights: u64) -> (fletch_3d.ExtraLights3D, u64) {
-    let refs = mgr.select_nearest_12(focus_x)
+    let idxs: [u64; 12] = [0u64; 12]
+    let sel_n = mgr.select_nearest_12_indices(focus_x, max_lights, mut idxs)
     let extra = fletch_3d.ExtraLights3D.empty()
     let count: u64 = 0u64
-    for i in 0..refs.len() {
+    for i in 0..sel_n {
         if count >= max_lights { break }
-        let r: view mango_core.CulledLightRef = refs[i]
-        if r.light_idx < mgr.lights.len() {
-            let l: view mango_core.InternalLocalLight = mgr.lights[r.light_idx]
-            if std.f64.abs(l.x - focus_x) > 10.5 + l.radius { continue }
+        let li = idxs[i]
+        if li < mgr.lights.len() {
+            let l: view mango_core.InternalLocalLight = mgr.lights[li]
             let col = fletch_core.Rgba.rgb(
                 linear_to_srgb_byte(l.r),
                 linear_to_srgb_byte(l.g),
@@ -874,6 +876,17 @@ pub fn interaction_field_to_image(field: view mango_core.WorldInteractionField) 
         px.push(field.data[i])
     }
     image.Image { w, h, pixels: move px }
+}
+
+priv fn copy_interaction_field_into_image(field: view mango_core.WorldInteractionField, mut img: image.Image) {
+    let n = field.data.len()
+    if img.pixels.len() != n {
+        img = interaction_field_to_image(field)
+        return
+    }
+    for i in 0..n {
+        img.pixels[i] = field.data[i]
+    }
 }
 
 priv fn collect_flora_avoid_xs_px(stage: view StageVisualData) -> Vec<f32> {
@@ -945,7 +958,8 @@ pub fn DioramaRenderer.create_ex(config: RenderPipelineConfig, move stage: Stage
     populate_stage_local_lights(stage, kit.extra_lights, mut light_mgr)
     let interaction = mango_core.WorldInteractionField.new()
     interaction.set_biome(mango_core.biome_id_to_str(stage.biome))
-    let interaction_tex = fletch_2d.load_texture_from_image(interaction_field_to_image(interaction))
+    let interaction_img = interaction_field_to_image(interaction)
+    let interaction_tex = fletch_2d.load_texture_from_image(interaction_img)
     fletch_2d.set_texture_wrap(interaction_tex, .Clamp)
     fletch_2d.set_texture_filter(interaction_tex, .Bilinear)
     let init_origin = math.Vec4.new(
@@ -1022,7 +1036,8 @@ pub fn DioramaRenderer.create_ex(config: RenderPipelineConfig, move stage: Stage
     } else {
         build_biome_env_map(palette, config.enable_hdr_postfx, config.enable_hdr_postfx)
     }
-    let wonder_env_map_tex = build_wonder_env_map(config.enable_hdr_postfx)
+    // Lazily built on first frame with `wonder_mix > 0.05` to cut boot setup cost.
+    let wonder_env_map_tex = fletch_core.TextureId.NONE
 
     DioramaRenderer {
         config,
@@ -1036,8 +1051,10 @@ pub fn DioramaRenderer.create_ex(config: RenderPipelineConfig, move stage: Stage
         light_mgr,
         interaction,
         interaction_tex,
+        interaction_img,
         env_map_tex,
         wonder_env_map_tex,
+        dummy_fw: .None,
         rt_scene,
         rt_post_a,
         rt_post_b,
@@ -1597,7 +1614,8 @@ priv fn render_frame_core(
     // Upload interaction field AFTER clear_background opens the frame so Metal uses its in-frame ring-buffer blit.
     let need_upload = r.frame_count == 0u64 || r.interaction_force_upload || (r.interaction.dirty && (r.frame_count % 4u64 == 0u64))
     if !r.interaction_tex.is_none() && need_upload {
-        let _ = fletch_2d.update_texture(r.interaction_tex, interaction_field_to_image(r.interaction))
+        copy_interaction_field_into_image(r.interaction, mut r.interaction_img)
+        let _ = fletch_2d.update_texture(r.interaction_tex, r.interaction_img)
         r.interaction.dirty = false
         r.interaction_force_upload = false
         r.last_interaction_x = mx3
@@ -1622,6 +1640,10 @@ priv fn render_frame_core(
         if !r.shaders.water.is_none() {
             let _ = fletch_3d.set_shader_3d_vec4(r.shaders.water, "interact_origin", interact_origin)
         }
+    }
+
+    if wonder_mix > 0.05f32 && r.wonder_env_map_tex.is_none() {
+        r.wonder_env_map_tex = build_wonder_env_map(r.config.enable_hdr_postfx)
     }
 
     // Single-cascade texel-snapped shadow pass (cuts atlas 50% & drops unused Cascade 1 encoder!)
@@ -1923,8 +1945,12 @@ pub fn DioramaRenderer.render_frame_to_rect(
     dst: fletch_core.RectF,
     clear_bg: bool,
 ) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
-    let empty_fw = mango_core.MangoFletchWorld.new_empty(0u32)
-    render_frame_core(mut r, mut bank, cam_x, .None, MangoVisualPose.at_px(mango_x_px, mango_y_px), time_sec, wonder_mix, dst, clear_bg, false, empty_fw.cw, false, empty_fw)
+    let dfw = match std.mem.replace(mut r.dummy_fw, .None) {
+        .Some(w) => move w,
+        .None => mango_core.MangoFletchWorld.new_empty(0u32),
+    }
+    render_frame_core(mut r, mut bank, cam_x, .None, MangoVisualPose.at_px(mango_x_px, mango_y_px), time_sec, wonder_mix, dst, clear_bg, false, dfw.cw, false, dfw)
+    r.dummy_fw = .Some(move dfw)
 }
 
 /// Renders one complete frame into `dst` with optional aligned `CollisionWorld3D` debug wireframes inside the scene pass.
@@ -1941,8 +1967,12 @@ pub fn DioramaRenderer.render_frame_to_rect_debug(
     draw_debug: bool,
     cw: view fletch_physics3d.CollisionWorld3D,
 ) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
-    let empty_fw = mango_core.MangoFletchWorld.new_empty(0u32)
-    render_frame_core(mut r, mut bank, cam_x, .None, MangoVisualPose.at_px(mango_x_px, mango_y_px), time_sec, wonder_mix, dst, clear_bg, draw_debug, cw, false, empty_fw)
+    let dfw = match std.mem.replace(mut r.dummy_fw, .None) {
+        .Some(w) => move w,
+        .None => mango_core.MangoFletchWorld.new_empty(0u32),
+    }
+    render_frame_core(mut r, mut bank, cam_x, .None, MangoVisualPose.at_px(mango_x_px, mango_y_px), time_sec, wonder_mix, dst, clear_bg, draw_debug, cw, false, dfw)
+    r.dummy_fw = .Some(move dfw)
 }
 
 /// Renders one Edit-mode frame with an explicit Studio preset `Camera3D` and optional collision debug overlay.
@@ -1959,8 +1989,12 @@ pub fn DioramaRenderer.render_frame_to_rect_cam_debug(
     options: LiveFrameOptions,
     cw: view fletch_physics3d.CollisionWorld3D,
 ) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
-    let empty_fw = mango_core.MangoFletchWorld.new_empty(0u32)
-    render_frame_core(mut r, mut bank, cam_x, .Some(cam), MangoVisualPose.at_px(mango_x_px, mango_y_px), time_sec, wonder_mix, dst, options.clear_bg, options.draw_debug, cw, false, empty_fw)
+    let dfw = match std.mem.replace(mut r.dummy_fw, .None) {
+        .Some(w) => move w,
+        .None => mango_core.MangoFletchWorld.new_empty(0u32),
+    }
+    render_frame_core(mut r, mut bank, cam_x, .Some(cam), MangoVisualPose.at_px(mango_x_px, mango_y_px), time_sec, wonder_mix, dst, options.clear_bg, options.draw_debug, cw, false, dfw)
+    r.dummy_fw = .Some(move dfw)
 }
 
 /// Renders one complete live-synced frame directly from `MangoFletchWorld` (hides collected sensors,

@@ -608,11 +608,13 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let was_grounded_pre = w.char_state.grounded
     let carry_dx = 0.0f32
     let carry_dy = 0.0f32
-    let mp_vis: Vec<bool> = Vec.with_capacity(w.moving_plats.len())
+    let mp_vis: Vec<bool> = std.mem.replace(mut w.scratch_mp_vis, [])
+    mp_vis.clear()
     for mi in 0..w.moving_plats.len() {
         mp_vis.push(fw_entity_signal_visible(w, w.moving_plats[mi].uid_hash, w.moving_plats[mi].channel))
     }
-    let mp_deltas: Vec<(u64, f32, f32)> = []
+    let mp_deltas: Vec<(u64, f32, f32)> = std.mem.replace(mut w.scratch_mp_deltas, [])
+    mp_deltas.clear()
     let mp_idx: u64 = 0u64
     for mp in mut w.moving_plats {
         let cur_mp_idx = mp_idx
@@ -1017,8 +1019,10 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     }
 
     // 2. Update kinematic patrolling enemies across all 5 kinds + jumping spider 0.18s telegraph/ballistic arc
-    let bp_spans: Vec<(f32, f32)> = []
-    let wb_spans: Vec<(f32, f32)> = []
+    let bp_spans: Vec<(f32, f32)> = std.mem.replace(mut w.scratch_bp_spans, [])
+    bp_spans.clear()
+    let wb_spans: Vec<(f32, f32)> = std.mem.replace(mut w.scratch_wb_spans, [])
+    wb_spans.clear()
     for bi in 0..w.sensors.len() {
         let sk = w.sensors[bi].kind
         if sk == FW_SENSOR_BOUNCE_SMALL || sk == FW_SENSOR_BOUNCE_MEDIUM || sk == FW_SENSOR_BOUNCE_HIGH {
@@ -2072,8 +2076,10 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let pending_sensor_is_lava = false
     let pending_sensor_src_x = w.char_state.pos.x
     let touched_goal_pos: Option<math.Vec3> = .None
-    let pending_signals: Vec<(u64, u8, bool)> = []
-    let s_vis: Vec<bool> = Vec.with_capacity(w.sensors.len())
+    let pending_signals: Vec<(u64, u8, bool)> = std.mem.replace(mut w.scratch_pending_signals, [])
+    pending_signals.clear()
+    let s_vis: Vec<bool> = std.mem.replace(mut w.scratch_s_vis, [])
+    s_vis.clear()
     for si in 0..w.sensors.len() {
         let sn: view FwSensor = w.sensors[si]
         if sn.kind == FW_SENSOR_P_SWITCH {
@@ -2563,6 +2569,13 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
     let roll_progress = if w.is_rolling { 1.0f32 - std.f32.clamp(w.roll_timer / 0.34f32, 0.0f32, 1.0f32) } else { 0.0f32 }
     let flip_progress = if w.flip_timer > 0.0f32 && w.flip_dur > 0.01f32 { 1.0f32 - std.f32.clamp(w.flip_timer / w.flip_dur, 0.0f32, 1.0f32) } else { 0.0f32 }
 
+    w.scratch_mp_vis = move mp_vis
+    w.scratch_mp_deltas = move mp_deltas
+    w.scratch_bp_spans = move bp_spans
+    w.scratch_wb_spans = move wb_spans
+    w.scratch_pending_signals = move pending_signals
+    w.scratch_s_vis = move s_vis
+
     MangoFletchStepReport {
         player_pos: w.char_state.pos,
         player_vel: if w.on_climbable { math.Vec3.new(w.char_state.vel.x, climb_eff_vy, w.char_state.vel.z) } else { w.char_state.vel },
@@ -2597,7 +2610,7 @@ pub fn MangoFletchWorld.step(mut w: MangoFletchWorld, inp: MangoFletchInput, raw
         checkpoint_activated: cp_activated,
         green_stars_collected: w.green_stars_collected,
         game_over: w.game_over,
-        goal_blocked_reason: w.last_goal_blocked_reason.clone(),
+        goal_blocked_reason: if w.last_goal_blocked_reason.len() > 0u64 { w.last_goal_blocked_reason.clone() } else { "" },
         shake_impulse,
         hit_stop_sec,
         red_stars_collected: w.red_stars_collected,

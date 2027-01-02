@@ -332,3 +332,45 @@ pub fn LocalLightManager.select_nearest_12(m: view LocalLightManager, focus_x: f
     for i in 0..lim { out.push(all[i].clone()) }
     out
 }
+
+/// Zero-allocation stack top-K light selector returning indices into `m.lights` ordered by `(dist_x asc, priority desc)`.
+pub fn LocalLightManager.select_nearest_12_indices(
+    m: view LocalLightManager,
+    focus_x: f64,
+    max_lights: u64,
+    mut out_idxs: [u64; 12],
+) -> u64 {
+    let lim = std.num.min(max_lights, EXTRA_LIGHT_SLOTS)
+    if lim == 0u64 || m.lights.len() == 0u64 { return 0u64 }
+    let dists: [f64; 12] = [0.0; 12]
+    let prios: [f64; 12] = [0.0; 12]
+    let count: u64 = 0u64
+    for i in 0..m.lights.len() {
+        let l: view InternalLocalLight = m.lights[i]
+        let dx_raw = std.f64.abs(l.x - focus_x)
+        if dx_raw > 10.5 + l.radius { continue }
+        let dx = round6_light(dx_raw)
+        let pr = l.priority
+        if count == lim {
+            let last = count - 1u64
+            let better = dx < dists[last] || (dx == dists[last] && pr > prios[last])
+            if !better { continue }
+        } else {
+            count = count + 1u64
+        }
+        let pos = count - 1u64
+        while pos > 0u64 {
+            let prev = pos - 1u64
+            let better = dx < dists[prev] || (dx == dists[prev] && pr > prios[prev])
+            if !better { break }
+            out_idxs[pos] = out_idxs[prev]
+            dists[pos] = dists[prev]
+            prios[pos] = prios[prev]
+            pos = prev
+        }
+        out_idxs[pos] = i
+        dists[pos] = dx
+        prios[pos] = pr
+    }
+    count
+}
