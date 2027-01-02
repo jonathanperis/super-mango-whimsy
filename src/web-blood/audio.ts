@@ -528,11 +528,12 @@ export class BloodWebAudio {
     if (this.activeStems.length === 0 && !this.activeAmbience && this.loadingBiome < 0) {
       this.activeBiome = -1;
     }
-    if (this.pendingAutoBiome >= 0 && this.activeBiome < 0 && this.loadingBiome < 0) {
+    const willLoadBiome = this.pendingAutoBiome >= 0 && this.activeBiome < 0 && this.loadingBiome < 0;
+    if (willLoadBiome) {
       void this.setBiome(this.pendingAutoBiome);
     }
     if (!this.sfxLoading && this.sfxBuffers.size === 0) {
-      void this.preloadSfx();
+      void this.preloadSfx(willLoadBiome);
     }
   }
 
@@ -803,14 +804,17 @@ export class BloodWebAudio {
     }
   }
 
-  private async preloadSfx(): Promise<void> {
+  private sfxDeferredScheduled = false;
+
+  private async preloadSfx(coreOnly = false): Promise<void> {
     if (this.sfxLoading || !this.ctx) return;
     this.sfxLoading = true;
     try {
       const batchSize = 4;
-      for (let i = 0; i < SFX_ASSET_FILES.length; i += batchSize) {
+      const limit = coreOnly ? Math.min(8, SFX_ASSET_FILES.length) : SFX_ASSET_FILES.length;
+      for (let i = 0; i < limit; i += batchSize) {
         if (!this.ctx || !this.unlocked) return;
-        const batch = SFX_ASSET_FILES.slice(i, i + batchSize);
+        const batch = SFX_ASSET_FILES.slice(i, Math.min(limit, i + batchSize));
         await Promise.all(
           batch.map(async ([key, url]) => {
             if (this.sfxBuffers.has(key)) return;
@@ -818,7 +822,7 @@ export class BloodWebAudio {
             if (buf) this.sfxBuffers.set(key, buf);
           }),
         );
-        if (i + batchSize < SFX_ASSET_FILES.length && this.unlocked) {
+        if (i + batchSize < limit && this.unlocked) {
           await new Promise<void>((resolve) => {
             setTimeout(resolve, 20);
           });
@@ -826,6 +830,7 @@ export class BloodWebAudio {
       }
     } finally {
       this.sfxLoading = false;
+      if (!coreOnly) this.sfxDeferredScheduled = false;
     }
   }
 
@@ -915,6 +920,15 @@ export class BloodWebAudio {
       this.evictMusicCacheLru(idx);
     } finally {
       if (this.loadingBiome === idx) this.loadingBiome = -1;
+      if (!this.disposed && this.unlocked && this.sfxBuffers.size < SFX_ASSET_FILES.length && !this.sfxDeferredScheduled) {
+        this.sfxDeferredScheduled = true;
+        setTimeout(() => {
+          this.sfxDeferredScheduled = false;
+          if (!this.disposed && this.unlocked && this.sfxBuffers.size < SFX_ASSET_FILES.length) {
+            void this.preloadSfx(false);
+          }
+        }, 60);
+      }
     }
   }
 
@@ -1151,6 +1165,15 @@ export class BloodWebAudio {
     }
   }
 
+  private disconnectOnEnd(src: AudioScheduledSourceNode, ...nodes: AudioNode[]): void {
+    src.onended = () => {
+      try { src.disconnect(); } catch {}
+      for (let i = 0; i < nodes.length; i += 1) {
+        try { nodes[i].disconnect(); } catch {}
+      }
+    };
+  }
+
   private playFlourish(
     kind:
       | 'super_boost'
@@ -1187,6 +1210,7 @@ export class BloodWebAudio {
         gain.gain.exponentialRampToValueAtTime(0.0006, now + 0.13);
         osc.connect(gain);
         gain.connect(dest);
+        this.disconnectOnEnd(osc, gain);
         osc.start(now);
         osc.stop(now + 0.15);
       } else if (kind === 'side_flip') {
@@ -1204,6 +1228,7 @@ export class BloodWebAudio {
         gain.gain.exponentialRampToValueAtTime(0.0006, now + 0.14);
         osc.connect(gain);
         gain.connect(dest);
+        this.disconnectOnEnd(osc, gain);
         osc.start(now);
         osc.stop(now + 0.16);
         if (this.noiseBuffer && typeof ctx.createBiquadFilter === 'function') {
@@ -1222,6 +1247,7 @@ export class BloodWebAudio {
           ns.connect(bp);
           bp.connect(ng);
           ng.connect(dest);
+          this.disconnectOnEnd(ns, bp, ng);
           ns.start(now, Math.random() * 0.2, 0.15);
         }
       } else if (kind === 'wall_jump') {
@@ -1235,6 +1261,7 @@ export class BloodWebAudio {
         kg.gain.exponentialRampToValueAtTime(0.0006, now + 0.055);
         kick.connect(kg);
         kg.connect(dest);
+        this.disconnectOnEnd(kick, kg);
         kick.start(now);
         kick.stop(now + 0.065);
         this.playToneBurst([493.88, 739.99], 0.028, 0.12, 0.068, 'triangle', pan);
@@ -1249,6 +1276,7 @@ export class BloodWebAudio {
         bg.gain.exponentialRampToValueAtTime(0.0006, now + 0.14);
         bub.connect(bg);
         bg.connect(dest);
+        this.disconnectOnEnd(bub, bg);
         bub.start(now);
         bub.stop(now + 0.16);
         if (this.noiseBuffer && typeof ctx.createBiquadFilter === 'function') {
@@ -1266,6 +1294,7 @@ export class BloodWebAudio {
           ns.connect(bp);
           bp.connect(ng);
           ng.connect(dest);
+          this.disconnectOnEnd(ns, bp, ng);
           ns.start(now, Math.random() * 0.2, 0.18);
         }
       } else if (kind === 'vine_mantle') {
@@ -1279,6 +1308,7 @@ export class BloodWebAudio {
         gain.gain.exponentialRampToValueAtTime(0.0006, now + 0.115);
         osc.connect(gain);
         gain.connect(dest);
+        this.disconnectOnEnd(osc, gain);
         osc.start(now);
         osc.stop(now + 0.13);
         if (this.noiseBuffer && typeof ctx.createBiquadFilter === 'function') {
@@ -1295,6 +1325,7 @@ export class BloodWebAudio {
           ns.connect(bp);
           bp.connect(ng);
           ng.connect(dest);
+          this.disconnectOnEnd(ns, bp, ng);
           ns.start(now, Math.random() * 0.4, 0.1);
         }
       } else if (kind === 'crumble_shake') {
@@ -1311,6 +1342,7 @@ export class BloodWebAudio {
           gain.gain.exponentialRampToValueAtTime(0.0006, t + 0.032);
           osc.connect(gain);
           gain.connect(dest);
+          this.disconnectOnEnd(osc, gain);
           osc.start(t);
           osc.stop(t + 0.04);
         }
@@ -1331,6 +1363,7 @@ export class BloodWebAudio {
           ns.connect(bp);
           bp.connect(ng);
           ng.connect(dest);
+          this.disconnectOnEnd(ns, bp, ng);
           ns.start(now, Math.random() * 0.4, 0.15);
         }
       } else if (kind === 'secret_stash') {
@@ -1381,6 +1414,7 @@ export class BloodWebAudio {
       const { dest } = this.getDestNode(pan);
       osc.connect(gain);
       gain.connect(dest);
+      this.disconnectOnEnd(osc, gain);
       osc.start(now);
       osc.stop(now + 0.21);
     } catch {}
@@ -1409,6 +1443,7 @@ export class BloodWebAudio {
       gain.gain.exponentialRampToValueAtTime(0.0006, t + n.d);
       osc.connect(gain);
       gain.connect(this.sfxGain);
+      this.disconnectOnEnd(osc, gain);
       osc.start(t);
       osc.stop(t + n.d + 0.025);
     }

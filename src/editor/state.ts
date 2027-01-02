@@ -892,6 +892,9 @@ export function searchEntities(level: LevelData, query: string): EntitySearchIte
   const refs = listEntityRefs(level);
   const biomeId = resolveLevelBiomeId(level);
   const fluidKind = resolveLevelFluidKind(level);
+  const trimmed = query.trim().toLowerCase();
+  const tokens = trimmed.length > 0 ? trimmed.split(/\s+/).filter(Boolean) : [];
+  const hasQuery = tokens.length > 0;
   const entries: Array<{
     item: EntitySearchItem;
     ordinal: number;
@@ -939,21 +942,23 @@ export function searchEntities(level: LevelData, query: string): EntitySearchIte
       summary,
     };
 
-    const haystack = [
-      label,
-      spec.label,
-      ref.kind,
-      spec.shortLabel,
-      spec.category,
-      summary,
-      `s${screenIndex}`,
-      `screen${screenIndex}`,
-      `#${ordinal}`,
-      explicitId ? `#${explicitId}` : '',
-      extraTokens,
-    ]
-      .join(' ')
-      .toLowerCase();
+    const haystack = hasQuery
+      ? [
+          label,
+          spec.label,
+          ref.kind,
+          spec.shortLabel,
+          spec.category,
+          summary,
+          `s${screenIndex}`,
+          `screen${screenIndex}`,
+          `#${ordinal}`,
+          explicitId ? `#${explicitId}` : '',
+          extraTokens,
+        ]
+          .join(' ')
+          .toLowerCase()
+      : '';
 
     entries.push({
       item,
@@ -964,11 +969,8 @@ export function searchEntities(level: LevelData, query: string): EntitySearchIte
     });
   }
 
-  const trimmed = query.trim().toLowerCase();
-  const tokens = trimmed.length > 0 ? trimmed.split(/\s+/).filter(Boolean) : [];
-
   const filtered =
-    tokens.length === 0
+    !hasQuery
       ? entries
       : entries.filter((entry) =>
           tokens.every((tok) => {

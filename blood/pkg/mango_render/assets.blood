@@ -555,6 +555,30 @@ priv fn upsert_skinned(mut bank: AssetBank, move asset: SkinnedAsset) needs { fl
     bank.revision = bank.revision + 1u64
 }
 
+priv fn can_bake_static_transform(xf: math.Mat4) -> bool {
+    if xf == math.Mat4.IDENTITY { return false }
+    let c0 = math.Vec3.new(xf.x_axis.x, xf.x_axis.y, xf.x_axis.z)
+    let c1 = math.Vec3.new(xf.y_axis.x, xf.y_axis.y, xf.y_axis.z)
+    let c2 = math.Vec3.new(xf.z_axis.x, xf.z_axis.y, xf.z_axis.z)
+    let det = c0.dot(c1.cross(c2))
+    if det <= 0.0001f32 { return false }
+    let l0 = c0.length_sq()
+    let l1 = c1.length_sq()
+    let l2 = c2.length_sq()
+    std.f32.abs(l0 - l1) <= 0.02f32 * std.f32.max(1.0f32, l0) &&
+    std.f32.abs(l0 - l2) <= 0.02f32 * std.f32.max(1.0f32, l0)
+}
+
+priv fn bake_static_transform_into_mesh(mut m: fletch_3d.Mesh3D, xf: math.Mat4) {
+    for v in mut m.vertices {
+        let p = v.pos
+        let n = v.normal
+        v.pos = xf.transform_point3(p)
+        let tn = xf.transform_vector3(n).normalize_or_zero()
+        v.normal = if tn.length_sq() > 1.0e-6f32 { tn } else { math.Vec3.Y }
+    }
+}
+
 /// Parses and uploads a binary glTF 2.0 (`.glb`, including `EXT_meshopt_compression`) into retained GPU meshes.
 pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> bool needs { fletch_2d.Draw, fletch_3d.Draw3D } {
     let loaded: Option<fletch_3d.Model3D> = try {
@@ -593,22 +617,28 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
         let is_tintable = if key == "checkpoint_flag" { is_flag_banner } else if key == "star" { p.material.roughness >= 0.12f32 } else if key == "bouncepad" { is_bounce_cap } else if key == "float_platform" { !is_float_rune && !is_float_gold_trim } else { true }
         let disable_vcol = (key == "signpost" || key == "waterwheel" || key == "bridge_plank" || key == "bridge_post" || key == "float_platform") && p.material.metallic < 0.05f32 && !is_float_rune
         let needs_tangents = is_waterfall_rock || key == "stone_arch" || key == "signpost" || key == "wooden_fence" || key == "bridge_plank" || key == "bridge_post" || key == "waterwheel" || key == "pebble" || key == "bridge_anchor_bracket" || key == "ladder_rail_post" || key == "ladder_rung" || key == "rope_segment" || key == "float_platform"
+        let bake_xf = can_bake_static_transform(p.transform)
+        let part_xf = if bake_xf { math.Mat4.IDENTITY } else { p.transform }
         let gid = if is_mountain {
             let mm = p.mesh.clone()
             sculpt_craggy_mountain_mesh(mut mm)
+            if bake_xf { bake_static_transform_into_mesh(mut mm, p.transform) }
             fletch_3d.load_mesh_gpu(mm)
         } else if is_waterfall_rock {
             let rm = p.mesh.clone()
             sculpt_chiseled_boulder_mesh(mut rm, p.texture.is_none())
+            if bake_xf { bake_static_transform_into_mesh(mut rm, p.transform) }
             rm.compute_tangents()
             fletch_3d.load_mesh_gpu(rm)
         } else if is_cloud_puff {
             let clm = p.mesh.clone()
             sculpt_cloud_puff_gradient(mut clm)
+            if bake_xf { bake_static_transform_into_mesh(mut clm, p.transform) }
             fletch_3d.load_mesh_gpu(clm)
         } else if key == "meadow_bush" {
             let bsm = p.mesh.clone()
             sculpt_lush_bush_mesh(mut bsm)
+            if bake_xf { bake_static_transform_into_mesh(mut bsm, p.transform) }
             fletch_3d.load_mesh_gpu(bsm)
         } else if is_last_star_inner {
             let sm = p.mesh.clone()
@@ -620,6 +650,7 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
                 let cb = (32.0f32 + (74.0f32 - 32.0f32) * t_c).to_u8()
                 v.color = fletch_core.Rgba.new(cr, cg, cb, v.color.a)
             }
+            if bake_xf { bake_static_transform_into_mesh(mut sm, p.transform) }
             fletch_3d.load_mesh_gpu(sm)
         } else if is_butterfly_wing {
             let bm = p.mesh.clone()
@@ -630,10 +661,12 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
                 let cb = (250.0f32 + (248.0f32 - 250.0f32) * edge).to_u8()
                 v.color = fletch_core.Rgba.new(cr, cg, cb, v.color.a)
             }
+            if bake_xf { bake_static_transform_into_mesh(mut bm, p.transform) }
             fletch_3d.load_mesh_gpu(bm)
         } else if (key == "coin" || key == "wonder_coin") && p.texture.is_none() {
             let cm = p.mesh.clone()
             sculpt_coin_bezel_contrast(mut cm)
+            if bake_xf { bake_static_transform_into_mesh(mut cm, p.transform) }
             fletch_3d.load_mesh_gpu(cm)
         } else if needs_tangents {
             let tm = p.mesh.clone()
@@ -642,8 +675,13 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
                     v.color = fletch_core.Rgba.new(255u8, 255u8, 255u8, v.color.a)
                 }
             }
+            if bake_xf { bake_static_transform_into_mesh(mut tm, p.transform) }
             tm.compute_tangents()
             fletch_3d.load_mesh_gpu(tm)
+        } else if bake_xf {
+            let bm = p.mesh.clone()
+            bake_static_transform_into_mesh(mut bm, p.transform)
+            fletch_3d.load_mesh_gpu(bm)
         } else {
             fletch_3d.load_mesh_gpu(p.mesh)
         }
@@ -892,7 +930,7 @@ pub fn AssetBank.register_glb(mut bank: AssetBank, key: str, bytes: [u8]) -> boo
             pbr_maps: p.pbr_maps,
             material_ext: upgraded_ext,
             texture: p.texture,
-            transform: p.transform,
+            transform: part_xf,
             is_petal: is_bud_petal,
             is_tintable,
         })
@@ -1837,11 +1875,24 @@ pub fn draw_gpu_model_instanced_scratch(
         let is_ident = p.transform == math.Mat4.IDENTITY
         if is_ident && p.is_tintable {
             fletch_3d.draw_mesh_gpu_instanced(p.gpu_mesh, instances, p.texture)
+        } else if is_ident {
+            part_buf.clear()
+            for k in 0..instances.len() {
+                let inst = instances[k]
+                part_buf.push(fletch_3d.Instance3D {
+                    model_x: inst.model_x,
+                    model_y: inst.model_y,
+                    model_z: inst.model_z,
+                    model_w: inst.model_w,
+                    tint: [1.0f32, 1.0f32, 1.0f32, 1.0f32],
+                })
+            }
+            fletch_3d.draw_mesh_gpu_instanced(p.gpu_mesh, part_buf, p.texture)
         } else {
             part_buf.clear()
             for k in 0..instances.len() {
                 let inst: view fletch_3d.Instance3D = instances[k]
-                let w = if is_ident { inst.to_mat4() } else { inst.to_mat4().mul(p.transform) }
+                let w = inst.to_mat4().mul(p.transform)
                 let eff_tint = if p.is_tintable { inst.to_tint() } else { fletch_core.WHITE }
                 part_buf.push(fletch_3d.Instance3D.from_transform(w, eff_tint))
             }
@@ -1874,11 +1925,24 @@ pub fn draw_gpu_model_instanced_emissive_scratch(
         let is_ident = p.transform == math.Mat4.IDENTITY
         if is_ident && p.is_tintable {
             fletch_3d.draw_mesh_gpu_instanced(p.gpu_mesh, instances, p.texture)
+        } else if is_ident {
+            part_buf.clear()
+            for k in 0..instances.len() {
+                let inst = instances[k]
+                part_buf.push(fletch_3d.Instance3D {
+                    model_x: inst.model_x,
+                    model_y: inst.model_y,
+                    model_z: inst.model_z,
+                    model_w: inst.model_w,
+                    tint: [1.0f32, 1.0f32, 1.0f32, 1.0f32],
+                })
+            }
+            fletch_3d.draw_mesh_gpu_instanced(p.gpu_mesh, part_buf, p.texture)
         } else {
             part_buf.clear()
             for k in 0..instances.len() {
                 let inst: view fletch_3d.Instance3D = instances[k]
-                let w = if is_ident { inst.to_mat4() } else { inst.to_mat4().mul(p.transform) }
+                let w = inst.to_mat4().mul(p.transform)
                 let eff_tint = if p.is_tintable { inst.to_tint() } else { fletch_core.WHITE }
                 part_buf.push(fletch_3d.Instance3D.from_transform(w, eff_tint))
             }

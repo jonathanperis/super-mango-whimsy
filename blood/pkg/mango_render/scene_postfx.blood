@@ -462,7 +462,10 @@ priv fn render_postfx_pipeline(
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "focus_dist", focus_dist)
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "z_near", cam.z_near)
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "z_far", cam.z_far)
+            let haze_start_dist = focus_dist + 1.2f32
+            let haze_start_ndc = (cam.z_far / (cam.z_far - cam.z_near)) * (1.0f32 - cam.z_near / haze_start_dist)
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "haze_strength", if r.config.enable_god_rays { haze_str } else { 0.0f32 })
+            let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "haze_start_ndc", haze_start_ndc)
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "mist_density", if want_mist { eff_mist_density } else { 0.0f32 })
             let _ = fletch_2d.set_shader_f32(r.shaders.output_grade_2d, "mist_start_ndc", mist_start_ndc)
             let _ = fletch_2d.set_shader_vec3(r.shaders.output_grade_2d, "shadow_tint", sh_tint)

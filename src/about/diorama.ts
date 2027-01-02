@@ -237,6 +237,10 @@ export class Diorama {
   private auroraLastTime = -1;
   private auroraLastPx = 999;
   private auroraLastAmt = -1;
+  private auroraGradCache: Array<CanvasGradient | null> = [null, null, null];
+  private auroraGradGroundY = -1;
+  private auroraGradAmt = -1;
+  private auroraGradKey = '';
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -517,13 +521,18 @@ export class Diorama {
       this.py = this.tpy;
     }
 
-    for (const d of this.dust) {
+    let writeIdx = 0;
+    for (let i = 0; i < this.dust.length; i++) {
+      const d = this.dust[i];
       d.x += d.vx * dt;
       d.y += d.vy * dt;
       d.vy += 30 * dt;
       d.life -= dt * 1.8;
+      if (d.life > 0) {
+        this.dust[writeIdx++] = d;
+      }
     }
-    if (this.dust.length > 0) this.dust = this.dust.filter((d) => d.life > 0);
+    this.dust.length = writeIdx;
   }
 
   /** Current interpolated hex (exposed for syncing CSS during transitions if needed). */
@@ -1199,6 +1208,26 @@ export class Diorama {
         lerpRgb(this.cur.glow, [255, 156, 224], 0.35),
         lerpRgb(this.cur.accent, [180, 140, 255], 0.6),
       ];
+      const gradKey = `${Math.round(this.cur.accent[0])},${Math.round(this.cur.accent[1])},${Math.round(this.cur.accent[2])}|${Math.round(this.cur.glow[0])},${Math.round(this.cur.glow[1])},${Math.round(this.cur.glow[2])}`;
+      const rebuildGrads =
+        this.auroraGradGroundY !== groundY ||
+        Math.abs(this.auroraGradAmt - amt) > 0.005 ||
+        this.auroraGradKey !== gradKey ||
+        !this.auroraGradCache[0];
+      if (rebuildGrads) {
+        for (let i = 0; i < 3; i++) {
+          const base = groundY * (0.16 + i * 0.1);
+          const col = cols[i];
+          const g = actx.createLinearGradient(0, base - 70, 0, base + 190);
+          g.addColorStop(0, rgbToCss(col, 0));
+          g.addColorStop(0.3, rgbToCss(col, 0.34 * amt));
+          g.addColorStop(1, rgbToCss(col, 0));
+          this.auroraGradCache[i] = g;
+        }
+        this.auroraGradGroundY = groundY;
+        this.auroraGradAmt = amt;
+        this.auroraGradKey = gradKey;
+      }
 
       actx.setTransform(1, 0, 0, 1, 0, 0);
       actx.clearRect(0, 0, ac.width, ac.height);
@@ -1214,7 +1243,6 @@ export class Diorama {
 
       for (let i = 0; i < 3; i++) {
         const base = groundY * (0.16 + i * 0.1);
-        const col = cols[i];
         let xi = 0;
         for (let x = -step; x <= w + step; x += step, xi++) {
           const xo = x + this.px * -14 * (i + 1);
@@ -1223,10 +1251,7 @@ export class Diorama {
           hs[xi] = 90 + 46 * Math.sin(xo * 0.006 + t * 0.4 + i * 2.1) + 16 * Math.sin(xo * 0.02 + t * 0.9);
         }
 
-        const g = actx.createLinearGradient(0, base - 70, 0, base + 190);
-        g.addColorStop(0, rgbToCss(col, 0));
-        g.addColorStop(0.3, rgbToCss(col, 0.34 * amt));
-        g.addColorStop(1, rgbToCss(col, 0));
+        const g = this.auroraGradCache[i]!;
         actx.fillStyle = g;
         actx.beginPath();
         for (let k = 0; k < count; k++) {

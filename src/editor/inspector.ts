@@ -433,6 +433,7 @@ export class PropertyInspector {
   private _disposed = false;
   private _courseTab: 'rules' | 'physics' = 'rules';
   private _structureKey = '';
+  private _lastSyncedLevelVersion = -1;
   private _activeRef: EntityRef | null = null;
   private _txActive = false;
   private _dragging = false;
@@ -503,6 +504,10 @@ export class PropertyInspector {
 
   private _syncOrRender(): void {
     const nextKey = this._computeStructureKey();
+    const curVer = this._store.levelVersion;
+    if (nextKey === this._structureKey && curVer === this._lastSyncedLevelVersion && this._liveSyncFns.length > 0) {
+      return;
+    }
     const isInteracting =
       this._dragging ||
       this._txActive ||
@@ -511,16 +516,19 @@ export class PropertyInspector {
         this._scrollEl.contains(document.activeElement));
 
     if (nextKey === this._structureKey && isInteracting && this._liveSyncFns.length > 0) {
+      this._lastSyncedLevelVersion = curVer;
       for (const fn of this._liveSyncFns) fn();
       return;
     }
 
     // Even when not interacting, update in place if structure is identical to preserve focus & scroll
     if (nextKey === this._structureKey && this._liveSyncFns.length > 0) {
+      this._lastSyncedLevelVersion = curVer;
       for (const fn of this._liveSyncFns) fn();
       return;
     }
 
+    this._lastSyncedLevelVersion = curVer;
     this._renderFull(nextKey);
   }
 

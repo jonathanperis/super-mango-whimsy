@@ -1109,7 +1109,7 @@ export class BloodStudioGizmoOverlay {
   private readonly _onContextMenu = (ev: MouseEvent): void => {
     ev.preventDefault();
     if (this._playing) return;
-    const rect = this.canvas.getBoundingClientRect();
+    const rect = this._cachedRect ?? (this._cachedRect = this.canvas.getBoundingClientRect());
     const cam = this._currentCamera();
     const hit = screenToLevelPx(cam, ev.clientX - rect.left, ev.clientY - rect.top, this._store.gridSizePx, ev.altKey);
     if (!hit) return;

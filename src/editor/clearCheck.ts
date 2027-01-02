@@ -146,38 +146,88 @@ export interface ClearCheckRecordResult {
 
 const CHECKPOINT_MATCH_RADIUS_PX = 28;
 
-function canonicalSerialize(value: unknown): string {
-  if (value === null || value === undefined) return 'null';
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) return 'null';
-    return Object.is(value, -0) ? '0' : String(Math.round(value * 1000) / 1000);
-  }
-  if (typeof value === 'boolean') return value ? 'true' : 'false';
-  if (typeof value === 'string') return JSON.stringify(value);
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalSerialize(item)).join(',')}]`;
-  }
-  if (typeof value === 'object') {
-    const rec = value as Record<string, unknown>;
-    const keys = Object.keys(rec)
-      .filter((k) => rec[k] !== undefined)
-      .sort();
-    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalSerialize(rec[k])}`).join(',')}}`;
-  }
-  return 'null';
+interface StreamFnvState {
+  h1: number;
+  h2: number;
+  idx: number;
 }
 
-function fnv1aPairHex(input: string): string {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x050c5d1f;
-  for (let i = 0; i < input.length; i++) {
-    const c = input.charCodeAt(i);
-    h1 ^= c;
-    h1 = Math.imul(h1, 0x01000193);
-    h2 ^= c ^ (i & 0xff);
-    h2 = Math.imul(h2, 0x01000193);
+function feedChar(st: StreamFnvState, c: number): void {
+  st.h1 = Math.imul(st.h1 ^ c, 0x01000193);
+  st.h2 = Math.imul(st.h2 ^ (c ^ (st.idx & 0xff)), 0x01000193);
+  st.idx += 1;
+}
+
+function feedStr(st: StreamFnvState, s: string): void {
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s.charCodeAt(i);
+    st.h1 = Math.imul(st.h1 ^ c, 0x01000193);
+    st.h2 = Math.imul(st.h2 ^ (c ^ (st.idx & 0xff)), 0x01000193);
+    st.idx += 1;
   }
-  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+}
+
+function feedCanonical(st: StreamFnvState, value: unknown): void {
+  if (value === null || value === undefined) {
+    feedStr(st, 'null');
+    return;
+  }
+  const t = typeof value;
+  if (t === 'number') {
+    const n = value as number;
+    if (!Number.isFinite(n)) {
+      feedStr(st, 'null');
+    } else if (Object.is(n, -0)) {
+      feedChar(st, 48); // '0'
+    } else {
+      feedStr(st, String(Math.round(n * 1000) / 1000));
+    }
+    return;
+  }
+  if (t === 'boolean') {
+    feedStr(st, value ? 'true' : 'false');
+    return;
+  }
+  if (t === 'string') {
+    feedStr(st, JSON.stringify(value));
+    return;
+  }
+  if (Array.isArray(value)) {
+    feedChar(st, 91); // '['
+    for (let i = 0; i < value.length; i += 1) {
+      if (i > 0) feedChar(st, 44); // ','
+      feedCanonical(st, value[i]);
+    }
+    feedChar(st, 93); // ']'
+    return;
+  }
+  if (t === 'object') {
+    const rec = value as Record<string, unknown>;
+    const rawKeys = Object.keys(rec);
+    const keys: string[] = [];
+    for (let i = 0; i < rawKeys.length; i += 1) {
+      const k = rawKeys[i];
+      if (rec[k] !== undefined) keys.push(k);
+    }
+    keys.sort();
+    feedChar(st, 123); // '{'
+    for (let i = 0; i < keys.length; i += 1) {
+      if (i > 0) feedChar(st, 44); // ','
+      const k = keys[i];
+      feedStr(st, JSON.stringify(k));
+      feedChar(st, 58); // ':'
+      feedCanonical(st, rec[k]);
+    }
+    feedChar(st, 125); // '}'
+    return;
+  }
+  feedStr(st, 'null');
+}
+
+function fnv1aCanonicalHex(value: unknown): string {
+  const st: StreamFnvState = { h1: 0x811c9dc5, h2: 0x050c5d1f, idx: 0 };
+  feedCanonical(st, value);
+  return (st.h1 >>> 0).toString(16).padStart(8, '0') + (st.h2 >>> 0).toString(16).padStart(8, '0');
 }
 
 /**
@@ -252,7 +302,7 @@ export function computeClearCheckDigest(level: LevelData): string {
       };
     })(),
   };
-  return fnv1aPairHex(canonicalSerialize(gameplaySlice));
+  return fnv1aCanonicalHex(gameplaySlice);
 }
 
 function buildSegmentsForLevel(level: LevelData, preverified: boolean): ClearCheckSegment[] {

@@ -66,7 +66,7 @@ import {
   WORLD5_PHASE_1,
   WORLD6_PHASE_1,
   WORLD7_PHASE_1,
-} from '../level/worlds';
+} from '../level/worldOpeners';
 
 export interface Rect2D {
   x: number;

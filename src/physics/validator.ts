@@ -66,11 +66,9 @@ function resolveCollectible(
   pt: Point2D,
   label: string,
   pillars: SolidBoxPx[],
-  floatRects: Array<{ x0: number; x1: number; yTop: number; yBot: number }>,
-  bridgeRects: Array<{ x0: number; x1: number; yTop: number; yBot: number }>,
+  solids: ReadonlyArray<{ x0: number; x1: number; yTop: number; yBot: number }>,
   adjustments: string[],
 ): void {
-  const solids = [...floatRects, ...bridgeRects];
   for (let pass = 0; pass < 4; pass++) {
     let changed = false;
     // 1. Keep strictly outside solid pillars
@@ -124,33 +122,35 @@ export function validateAndResolveWorldVolumes(level: LevelData, physics: Physic
     yBot: br.y + 12,
   }));
 
+  const bridgeAndFloatRects = [...floatRects, ...bridgeRects];
+
   // 1. Resolve stars & coins against solid pillars, float platforms, and bridges
   (resolved.star_yellows || []).forEach((s, i) =>
-    resolveCollectible(s, `star_yellows[${i}]`, pillars, floatRects, bridgeRects, adjustments),
+    resolveCollectible(s, `star_yellows[${i}]`, pillars, bridgeAndFloatRects, adjustments),
   );
   (resolved.star_greens || []).forEach((s, i) =>
-    resolveCollectible(s, `star_greens[${i}]`, pillars, floatRects, bridgeRects, adjustments),
+    resolveCollectible(s, `star_greens[${i}]`, pillars, bridgeAndFloatRects, adjustments),
   );
   (resolved.star_reds || []).forEach((s, i) =>
-    resolveCollectible(s, `star_reds[${i}]`, pillars, floatRects, bridgeRects, adjustments),
+    resolveCollectible(s, `star_reds[${i}]`, pillars, bridgeAndFloatRects, adjustments),
   );
   (resolved.coins || []).forEach((c, i) =>
-    resolveCollectible(c, `coins[${i}]`, pillars, floatRects, bridgeRects, adjustments),
+    resolveCollectible(c, `coins[${i}]`, pillars, bridgeAndFloatRects, adjustments),
   );
   (resolved.keys || []).forEach((k, i) =>
-    resolveCollectible(k, `keys[${i}]`, pillars, floatRects, bridgeRects, adjustments),
+    resolveCollectible(k, `keys[${i}]`, pillars, bridgeAndFloatRects, adjustments),
   );
   (resolved.wonder_coins || []).forEach((wc, i) =>
-    resolveCollectible(wc, `wonder_coins[${i}]`, pillars, floatRects, bridgeRects, adjustments),
+    resolveCollectible(wc, `wonder_coins[${i}]`, pillars, bridgeAndFloatRects, adjustments),
   );
   if (resolved.wonder_flower) {
-    resolveCollectible(resolved.wonder_flower, 'wonder_flower', pillars, floatRects, bridgeRects, adjustments);
+    resolveCollectible(resolved.wonder_flower, 'wonder_flower', pillars, bridgeAndFloatRects, adjustments);
   }
   if (resolved.wonder_seed) {
-    resolveCollectible(resolved.wonder_seed, 'wonder_seed', pillars, floatRects, bridgeRects, adjustments);
+    resolveCollectible(resolved.wonder_seed, 'wonder_seed', pillars, bridgeAndFloatRects, adjustments);
   }
   if (resolved.last_star) {
-    resolveCollectible(resolved.last_star, 'last_star', pillars, floatRects, bridgeRects, adjustments);
+    resolveCollectible(resolved.last_star, 'last_star', pillars, bridgeAndFloatRects, adjustments);
   }
 
   // De-overlap any coin that shares space with a star
@@ -170,7 +170,7 @@ export function validateAndResolveWorldVolumes(level: LevelData, physics: Physic
       }
     }
     if (nudged) {
-      resolveCollectible(c, `coins[${i}]`, pillars, floatRects, bridgeRects, adjustments);
+      resolveCollectible(c, `coins[${i}]`, pillars, bridgeAndFloatRects, adjustments);
     }
   });
 
@@ -812,7 +812,7 @@ export function validateAndResolveWorldVolumes(level: LevelData, physics: Physic
     ...(resolved.bouncepads_high || []),
   ];
 
-  const bridgeAndFloatRects = [...bridgeRects, ...floatRects];
+  // Hoisted bridgeAndFloatRects reused from Step 1 above.
 
   pillars.forEach((p, idx) => {
     // 6a. Direct floor jump?

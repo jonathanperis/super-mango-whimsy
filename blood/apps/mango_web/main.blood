@@ -57,6 +57,105 @@ pub const FLAG_SFX_SPIDER_HOP: u32 = 16777216u32
 pub const FLAG_SFX_SAW_NEAR: u32 = 33554432u32
 pub const FLAG_STOMP_COMBO_SHIFT: u32 = 16u32
 
+@derive(Copy, Eq)
+pub enum WebStudioMode {
+    Edit,
+    Playtest,
+}
+
+pub struct WebStageMeta {
+    pub id: str
+    pub name: str
+    pub biome: mango_core.BiomeId
+    pub lighting: mango_core.LightingPreset
+    pub screen_count: u32
+    pub player_start_x: f32
+    pub player_start_y: f32
+    pub total_coins: u32
+}
+
+pub struct WebHudState {
+    pub stage_name: str
+    pub biome: mango_core.BiomeId
+    pub active_world: u32
+    pub active_phase: u32
+    pub hearts: u32
+    pub max_hearts: u32
+    pub coins: u32
+    pub wonder_coins: u32
+    pub green_stars: u32
+    pub timer_sec: f32
+    pub star_power_sec: f32
+    pub paused: bool
+    pub victory: bool
+    pub game_over: bool
+    pub stage_picker_open: bool
+    pub ach_unlocked: u32
+    pub toast_text: str
+}
+
+priv const FALLBACK_STARTER_STAGE_JSON: str = "{\"id\":\"w1_p1\",\"name\":\"Sunpetal Outskirts\",\"biome\":\"sunpetal_meadow\",\"defaultLighting\":\"sunny\",\"screen_count\":4,\"player_start_x\":64,\"player_start_y\":220,\"last_star\":{\"x\":1400,\"y\":200}}"
+
+priv fn parse_web_stage_id(sid: str) -> Option<(u32, u32)> {
+    let b: [u8] = sid
+    if b.len() < 5u64 { return .None }
+    if (b[0u64] != 119u8 && b[0u64] != 87u8) || b[2u64] != 95u8 || (b[3u64] != 112u8 && b[3u64] != 80u8) {
+        return .None
+    }
+    let w = b[1u64]
+    let p = b[4u64]
+    if w < 49u8 || w > 55u8 || p < 49u8 || p > 53u8 { return .None }
+    .Some(((w - 48u8).to_u32(), (p - 48u8).to_u32()))
+}
+
+priv fn web_meta_from_doc_node(root: view std.json.DocNode, fallback_id: str) -> WebStageMeta {
+    let id = match root.get("id") {
+        .Some(v) => match v.as_str() { .Some(s) => if s.len() > 0u64 { s.clone() } else { fallback_id.clone() }, .None => fallback_id.clone() },
+        .None => fallback_id.clone(),
+    }
+    let name = match root.get("name") {
+        .Some(v) => match v.as_str() { .Some(s) => if s.len() > 0u64 { s.clone() } else { id.clone() }, .None => id.clone() },
+        .None => id.clone(),
+    }
+    let biome: mango_core.BiomeId = match root.get("biome") {
+        .Some(v) => match v.as_str() { .Some(s) => mango_core.parse_biome_id(s), .None => .SunpetalMeadow },
+        .None => .SunpetalMeadow,
+    }
+    let lighting: mango_core.LightingPreset = match root.get("defaultLighting") {
+        .Some(v) => match v.as_str() {
+            .Some(s) => match s {
+                "misty_dawn" => .MistyDawn,
+                "golden_hour" => .GoldenHour,
+                "twilight_dusk" => .TwilightDusk,
+                "alpenglow_sunset" => .AlpenglowSunset,
+                _ => .Sunny,
+            },
+            .None => .Sunny,
+        },
+        .None => .Sunny,
+    }
+    let screen_count = match root.get("screen_count") {
+        .Some(v) => match v.as_f64() {
+            .Some(n) => if std.f64.is_finite(n) && n >= 1.0 { std.num.clamp(n.to_u32(), 1u32, 32u32) } else { 4u32 },
+            .None => 4u32,
+        },
+        .None => 4u32,
+    }
+    let player_start_x = match root.get("player_start_x") {
+        .Some(v) => match v.as_f64() { .Some(n) => if std.f64.is_finite(n) { n.to_f32() } else { 64.0f32 }, .None => 64.0f32 },
+        .None => 64.0f32,
+    }
+    let player_start_y = match root.get("player_start_y") {
+        .Some(v) => match v.as_f64() { .Some(n) => if std.f64.is_finite(n) { n.to_f32() } else { 220.0f32 }, .None => 220.0f32 },
+        .None => 220.0f32,
+    }
+    let total_coins = match root.get("coins") {
+        .Some(v) => v.len().to_u32(),
+        .None => 0u32,
+    }
+    WebStageMeta { id, name, biome, lighting, screen_count, player_start_x, player_start_y, total_coins }
+}
+
 pub struct CampaignStageEntry {
     pub id: str
     pub title: str
@@ -79,8 +178,8 @@ pub struct MangoWebSession {
     pub renderer: mango_render.DioramaRenderer
     pub fw: mango_core.MangoFletchWorld
     pub cam_rig: mango_render.CameraRig3D
-    pub doc: mango_studio_core.StudioDoc
-    pub studio_mode: mango_studio_core.StudioMode
+    pub stage_meta: WebStageMeta
+    pub studio_mode: WebStudioMode
     pub show_collision_debug: bool
     pub pan_x_px: f32
     pub playtest_time_sec: f32
@@ -90,9 +189,7 @@ pub struct MangoWebSession {
     pub playtest_goal_reached: bool
     pub playtest_player_x: f32
     pub playtest_player_y: f32
-    pub hud: mango_studio_core.CampaignHudState
-    pub pack_runner: mango_core.CoursePackRunner
-    pub endless: mango_core.EndlessWorkshopRunner
+    pub hud: WebHudState
     pub tracker: mango_core.SteamProgressTracker
     pub cloud_entries: Vec<mango_core.CloudKvEntry>
     pub campaign_stages: Vec<CampaignStageEntry>
@@ -320,14 +417,30 @@ priv fn reset_mango_anim(mut bank: mango_render.AssetBank) -> bool {
     true
 }
 
-priv fn find_campaign_doc(sess: view MangoWebSession, sid: str) -> mango_studio_core.StudioDoc {
+priv fn reload_world_from_node(mut sess: MangoWebSession, root: view std.json.DocNode, fallback_id: str) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
+    sess.stage_meta = web_meta_from_doc_node(root, fallback_id)
+    sess.total_coins = sess.stage_meta.total_coins
+    sess.renderer.reload_stage(mango_render.stage_visual_from_doc_node(root))
+    sess.fw = mango_core.MangoFletchWorld.from_doc_node(root)
+    sess.meshes_dirty = true
+    sess.fw.prev_player_pos = sess.fw.char_state.pos
+    sess.fw.render_alpha = 1.0f32
+    sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
+    sess.mango_facing_right = reset_mango_anim(mut sess.bank)
+    sess.pose_driver.reset()
+    reset_edge_trackers(mut sess)
+    sess.stage_change_seq = sess.stage_change_seq + 1u32
+}
+
+priv fn reload_campaign_stage_by_id(mut sess: MangoWebSession, sid: str) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
     let norm = normalize_stage_id(sid)
     for i in 0..sess.campaign_stages.len() {
         if sess.campaign_stages[i].id == norm {
             if sess.campaign_stages[i].raw_json.len() > 0u64 {
                 let parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(sess.campaign_stages[i].raw_json)?) } catch { std.json.Bad { .. } => .None }
                 if parsed is .Some(jd) {
-                    return mango_studio_core.StudioDoc.from_doc_node(jd.root())
+                    reload_world_from_node(mut sess, jd.root(), norm)
+                    return
                 }
             } else if sess.campaign_raw_bytes.len() > 0u64 {
                 let parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse_bytes(sess.campaign_raw_bytes)?) } catch { std.json.Bad { .. } => .None }
@@ -335,7 +448,8 @@ priv fn find_campaign_doc(sess: view MangoWebSession, sid: str) -> mango_studio_
                     if jd.root().get("stages") is .Some(stages) {
                         if stages.at(sess.campaign_stages[i].stage_idx) is .Some(entry) {
                             if entry.get("level") is .Some(lvl) {
-                                return mango_studio_core.StudioDoc.from_doc_node(lvl)
+                                reload_world_from_node(mut sess, lvl, norm)
+                                return
                             }
                         }
                     }
@@ -343,9 +457,10 @@ priv fn find_campaign_doc(sess: view MangoWebSession, sid: str) -> mango_studio_
             }
         }
     }
-    let fallback_vis = mango_render.builtin_stage_1_1_visual()
-    let d = mango_studio_core.StudioDoc.new_template(fallback_vis.biome, norm, "Sunpetal Outskirts")
-    d
+    let fb_parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(FALLBACK_STARTER_STAGE_JSON)?) } catch { std.json.Bad { .. } => .None }
+    if fb_parsed is .Some(jd) {
+        reload_world_from_node(mut sess, jd.root(), norm)
+    }
 }
 
 priv fn reset_edge_trackers(mut sess: MangoWebSession) {
@@ -388,37 +503,6 @@ priv fn reset_edge_trackers(mut sess: MangoWebSession) {
     sess.pending_gp_press = false
 }
 
-priv fn count_doc_coins(doc: view mango_studio_core.StudioDoc) -> u32 {
-    let c = 0u32
-    for i in 0..doc.entities.len() {
-        if doc.entities[i].kind == .Coin { c = c + 1u32 }
-    }
-    c
-}
-
-priv fn reload_world_from_doc(mut sess: MangoWebSession) needs { fletch_2d.Draw, fletch_3d.Draw3D } {
-    sess.total_coins = count_doc_coins(sess.doc)
-    // Parse StudioDoc JSON once and feed the same DocNode to both renderer visual & physics world.
-    let raw_json = sess.doc.to_json_string()
-    let parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(raw_json)?) } catch { std.json.Bad { .. } => .None }
-    if parsed is .Some(jd) {
-        let root = jd.root()
-        sess.renderer.reload_stage(mango_render.stage_visual_from_doc_node(root))
-        sess.fw = mango_core.MangoFletchWorld.from_doc_node(root)
-    } else {
-        sess.renderer.reload_stage(sess.doc.to_stage_visual())
-        sess.fw = sess.doc.to_fletch_world()
-    }
-    sess.meshes_dirty = true
-    sess.fw.prev_player_pos = sess.fw.char_state.pos
-    sess.fw.render_alpha = 1.0f32
-    sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
-    sess.mango_facing_right = reset_mango_anim(mut sess.bank)
-    sess.pose_driver.reset()
-    reset_edge_trackers(mut sess)
-    sess.stage_change_seq = sess.stage_change_seq + 1u32
-}
-
 priv fn queue_cloud_save(mut sess: MangoWebSession) {
     let next_ts = if sess.epoch_base_ms > 0i64 {
         let elapsed_ms = ((sess.t_sec - sess.epoch_base_t_sec) * 1000.0f32).to_i64()
@@ -429,7 +513,7 @@ priv fn queue_cloud_save(mut sess: MangoWebSession) {
     for i in 0..sess.cloud_entries.len() {
         if sess.cloud_entries[i].ts >= next_ts { next_ts = sess.cloud_entries[i].ts + 1i64 }
     }
-    let prog_json = sess.tracker.to_progress_json(sess.doc.id)
+    let prog_json = sess.tracker.to_progress_json(sess.stage_meta.id)
     mango_core.upsert_cloud_entry(mut sess.cloud_entries, "smw_blood_progress_v1", prog_json, next_ts)
     let payload = mango_core.serialize_cloud_envelope(sess.cloud_entries, next_ts)
     let pb: [u8] = payload
@@ -439,13 +523,13 @@ priv fn queue_cloud_save(mut sess: MangoWebSession) {
     sess.cloud_dirty = true
 }
 
-priv fn sync_hud_to_doc(mut sess: MangoWebSession, sid: str) {
-    match mango_studio_core.parse_campaign_stage_id(sid) {
+priv fn sync_hud_to_meta(mut sess: MangoWebSession, sid: str) {
+    match parse_web_stage_id(sid) {
         .Some(wp) => { sess.hud.active_world = wp.0; sess.hud.active_phase = wp.1 }
         .None => { sess.hud.active_world = 0u32; sess.hud.active_phase = 0u32 }
     }
-    sess.hud.stage_name = sess.doc.name.clone()
-    sess.hud.biome = sess.doc.biome
+    sess.hud.stage_name = sess.stage_meta.name.clone()
+    sess.hud.biome = sess.stage_meta.biome
     sess.hud.hearts = sess.fw.hearts
     sess.hud.max_hearts = sess.fw.max_hearts
     sess.hud.coins = 0u32
@@ -627,21 +711,50 @@ pub fn mango_web_create(w: u32, h: u32, start_studio: u32, comp_tex_mask: u32) -
         fletch_web.FrameControl.set_compressed_texture_caps(comp_tex_mask)
         fletch_web.FrameControl.enable_gpu_meshes()
         let bank = mango_render.AssetBank.new()
-        if (start_studio & 2u32) != 0u32 {
-            bank.populate_web_minimal_fallbacks()
-        } else {
-            bank.populate_procedural_fallbacks()
-        }
+        bank.populate_web_minimal_fallbacks()
         let defer_init = (start_studio & 4u32) != 0u32
         let init_vis = mango_render.builtin_stage_1_1_visual()
-        let doc = mango_studio_core.StudioDoc.new_template(init_vis.biome, "w1_p1", "Sunpetal Outskirts")
-        let init_coins = count_doc_coins(doc)
-        let fw = if defer_init { mango_core.MangoFletchWorld.new_empty(0u32) } else { doc.to_fletch_world() }
+        let stage_meta = WebStageMeta {
+            id: "w1_p1",
+            name: "Sunpetal Outskirts",
+            biome: init_vis.biome,
+            lighting: .Sunny,
+            screen_count: 4u32,
+            player_start_x: 64.0f32,
+            player_start_y: 220.0f32,
+            total_coins: 0u32,
+        }
+        let init_coins = stage_meta.total_coins
+        let fw = if defer_init {
+            mango_core.MangoFletchWorld.new_empty(0u32)
+        } else {
+            let fb_parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(FALLBACK_STARTER_STAGE_JSON)?) } catch { std.json.Bad { .. } => .None }
+            match fb_parsed {
+                .Some(jd) => mango_core.MangoFletchWorld.from_doc_node(jd.root()),
+                .None => mango_core.MangoFletchWorld.new_empty(0u32),
+            }
+        }
         let renderer = mango_render.DioramaRenderer.create_ex(web_gpu_pipeline_config(cw, ch), move init_vis, defer_init)
         apply_session_graphics_options(mut renderer.config, 2u32, true, true, true)
-        let hud = mango_studio_core.CampaignHudState.new(doc.name, doc.biome, 1u32, 1u32)
-        hud.hearts = fw.hearts
-        hud.max_hearts = fw.max_hearts
+        let hud = WebHudState {
+            stage_name: stage_meta.name.clone(),
+            biome: stage_meta.biome,
+            active_world: 1u32,
+            active_phase: 1u32,
+            hearts: fw.hearts,
+            max_hearts: fw.max_hearts,
+            coins: 0u32,
+            wonder_coins: 0u32,
+            green_stars: 0u32,
+            timer_sec: 0.0f32,
+            star_power_sec: 0.0f32,
+            paused: false,
+            victory: false,
+            game_over: false,
+            stage_picker_open: false,
+            ach_unlocked: 0u32,
+            toast_text: "",
+        }
         let cam_rig = mango_render.CameraRig3D.default_stage()
         cam_rig.vp_aspect = cw.to_f32() / std.f32.max(1.0f32, ch.to_f32())
         cam_rig.snap_to_player(fw.char_state.pos.x, fw.world_w3d)
@@ -651,7 +764,7 @@ pub fn mango_web_create(w: u32, h: u32, start_studio: u32, comp_tex_mask: u32) -
             gpu, inp, plat, pending_clipboard: "",
             width: cw, height: ch,
             bank, renderer, fw, cam_rig,
-            doc,
+            stage_meta,
             studio_mode: .Edit,
             show_collision_debug: true,
             pan_x_px: 0.0f32,
@@ -663,8 +776,6 @@ pub fn mango_web_create(w: u32, h: u32, start_studio: u32, comp_tex_mask: u32) -
             playtest_player_x: init_px,
             playtest_player_y: init_py,
             hud,
-            pack_runner: mango_core.CoursePackRunner.new(),
-            endless: mango_core.EndlessWorkshopRunner.new(0x534D5732303236u64),
             tracker: mango_core.SteamProgressTracker.new(),
             cloud_entries: [],
             campaign_stages: [],
@@ -787,7 +898,7 @@ pub fn mango_web_load_campaign_json(handle: u64, bytes: [u8]) -> u32 {
             let raw_copy: Vec<u8> = Vec.with_capacity_u8(bytes.len())
             for bi in 0..bytes.len() { raw_copy.push(bytes[bi]) }
             sess.campaign_raw_bytes = move raw_copy
-            let keep_id = normalize_stage_id(sess.doc.id)
+            let keep_id = normalize_stage_id(sess.stage_meta.id)
             let active_idx: Option<u64> = .None
             for i in 0..stages.len() {
                 if stages.at(i) is .Some(entry) {
@@ -813,30 +924,19 @@ pub fn mango_web_load_campaign_json(handle: u64, bytes: [u8]) -> u32 {
                 }
             }
             if sess.campaign_stages.len() > 0u64 {
-                // Build StudioDoc directly from the already-parsed active stage node (0 extra parses, 0 work for the other 34 stages!)
+                // Feed the already-parsed active stage DocNode directly (0 StudioDoc, 0 extra parses!)
                 let target_i = match active_idx {
                     .Some(ai) => ai,
                     .None => sess.campaign_stages[0].stage_idx,
                 }
                 if stages.at(target_i) is .Some(aentry) {
                     if aentry.get("level") is .Some(alvl) {
-                        sess.doc = mango_studio_core.StudioDoc.from_doc_node(alvl)
-                        sess.total_coins = count_doc_coins(sess.doc)
                         provide { fletch_web.GpuPassCanvasFromHandle(sess.gpu) } {
-                            sess.renderer.reload_stage(mango_render.stage_visual_from_doc_node(alvl))
+                            reload_world_from_node(mut sess, alvl, keep_id)
                         }
-                        sess.fw = mango_core.MangoFletchWorld.from_doc_node(alvl)
-                        sess.meshes_dirty = true
-                        sess.fw.prev_player_pos = sess.fw.char_state.pos
-                        sess.fw.render_alpha = 1.0f32
-                        sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
-                        sess.mango_facing_right = reset_mango_anim(mut sess.bank)
-                        sess.pose_driver.reset()
-                        reset_edge_trackers(mut sess)
-                        sess.stage_change_seq = sess.stage_change_seq + 1u32
                     }
                 }
-                sync_hud_to_doc(mut sess, sess.doc.id.clone())
+                sync_hud_to_meta(mut sess, sess.stage_meta.id.clone())
             }
             count = sess.campaign_stages.len().to_u32()
         }
@@ -855,16 +955,10 @@ pub fn mango_web_select_stage(handle: u64, stage_id: [u8]) -> u32 {
     } else { false }
     let ok = 0u32
     if found || sess.campaign_stages.len() == 0u64 {
-        sess.pack_runner.stop()
-        sess.endless.stop()
-        sess.hud.endless_mode = false
-        let keep_snap = sess.doc.grid_snap
-        sess.doc = find_campaign_doc(sess, sid)
-        sess.doc.grid_snap = keep_snap
         provide { fletch_web.GpuPassCanvasFromHandle(sess.gpu) } {
-            reload_world_from_doc(mut sess)
+            reload_campaign_stage_by_id(mut sess, sid)
         }
-        sync_hud_to_doc(mut sess, sid)
+        sync_hud_to_meta(mut sess, sid)
         sess.qa_cam_active = false
         ok = 1u32
     }
@@ -898,13 +992,10 @@ pub fn mango_web_import_level(handle: u64, bytes: [u8]) -> u32 {
     let parsed: Option<std.json.Doc> = try { .Some(std.json.Doc.parse(json_s)?) } catch { std.json.Bad { .. } => .None }
     let ok = 0u32
     if parsed is .Some(jd) {
-        let keep_snap = sess.doc.grid_snap
-        sess.doc = mango_studio_core.StudioDoc.from_doc_node(jd.root())
-        sess.doc.grid_snap = keep_snap
         provide { fletch_web.GpuPassCanvasFromHandle(sess.gpu) } {
-            reload_world_from_doc(mut sess)
+            reload_world_from_node(mut sess, jd.root(), "custom_stage")
         }
-        sync_hud_to_doc(mut sess, sess.doc.id.clone())
+        sync_hud_to_meta(mut sess, sess.stage_meta.id.clone())
         sess.playtest_time_sec = 0.0f32
         sess.playtest_coins = 0u32
         sess.playtest_wonder_coins = 0u32
@@ -1071,14 +1162,10 @@ pub fn mango_web_set_paused(handle: u64, paused: u32) -> u32 {
 pub fn mango_web_restart_stage(handle: u64) -> u32 {
     if handle == 0u64 { return 0u32 }
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
-    if sess.fw.sensor_inits.len() == sess.fw.sensors.len() && sess.fw.enemy_inits.len() == sess.fw.enemies.len() {
-        sess.fw.reset_stage()
-    } else {
-        sess.fw = sess.doc.to_fletch_world()
-    }
+    sess.fw.reset_stage()
     sess.fw.prev_player_pos = sess.fw.char_state.pos
     sess.fw.render_alpha = 1.0f32
-    sess.total_coins = count_doc_coins(sess.doc)
+    sess.total_coins = sess.stage_meta.total_coins
     sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
     sess.mango_facing_right = reset_mango_anim(mut sess.bank)
     sess.pose_driver.reset()
@@ -1101,7 +1188,7 @@ pub fn mango_web_restart_stage(handle: u64) -> u32 {
 pub fn mango_web_set_lighting_mood(handle: u64, preset_idx: u32) -> u32 {
     if handle == 0u64 { return 0u32 }
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
-    sess.doc.lighting = match preset_idx {
+    sess.stage_meta.lighting = match preset_idx {
         1u32 => .MistyDawn,
         2u32 => .GoldenHour,
         3u32 => .TwilightDusk,
@@ -1109,7 +1196,7 @@ pub fn mango_web_set_lighting_mood(handle: u64, preset_idx: u32) -> u32 {
         _ => .Sunny,
     }
     provide { fletch_web.GpuPassCanvasFromHandle(sess.gpu) } {
-        sess.renderer.apply_live_lighting(sess.doc.lighting)
+        sess.renderer.apply_live_lighting(sess.stage_meta.lighting)
     }
     let _ = std.hot.try_box_put(handle, move sess)
     1u32
@@ -1138,7 +1225,7 @@ pub fn mango_web_set_studio_viewport(handle: u64, playing: u32, pan_x_px: f32, d
     let want_play = playing != 0u32
     if want_play && sess.studio_mode != .Playtest {
         sess.studio_mode = .Playtest
-        sess.fw = sess.doc.to_fletch_world()
+        sess.fw.reset_stage()
         sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
         sess.mango_facing_right = reset_mango_anim(mut sess.bank)
         sess.pose_driver.reset()
@@ -1208,7 +1295,7 @@ pub fn mango_web_start_playtest_at(handle: u64, x_px: f32, y_px: f32, debug_over
     sess.playtest_death_count = 0u32
     sess.playtest_last_death_pit = false
     sess.playtest_step_count = 0u32
-    sess.fw = sess.doc.to_fletch_world()
+    sess.fw.reset_stage()
     if std.f32.is_finite(x_px) && std.f32.is_finite(y_px) && x_px >= 0.0f32 && y_px >= 0.0f32 {
         let sp = math.Vec3.new(mango_core.wx(x_px.to_f64()).to_f32(), mango_core.wy(y_px.to_f64()).to_f32() + 0.04f32, 0.08f32)
         sess.fw.char_state = fletch_physics3d.CharacterState3D.at(sp)
@@ -1242,11 +1329,11 @@ pub fn mango_web_get_hud_state(handle: u64, mut out_f32: [f32], mut out_u32: [u3
     let .Some(sess) = std.hot.try_box_take<MangoWebSession>(handle) else { return 0u32 }
     let player_x_px = mango_core.px_from_wx(sess.fw.char_state.pos.x.to_f64()).to_f32()
     let player_y_px = (mango_core.py_from_wy(sess.fw.char_state.pos.y.to_f64()) - 32.0).to_f32()
-    let world_w_px = std.f32.max(1.0f32, sess.doc.screen_count.to_f32() * mango_core.GAME_W.to_f32())
+    let world_w_px = std.f32.max(1.0f32, sess.stage_meta.screen_count.to_f32() * mango_core.GAME_W.to_f32())
     let progress_01 = std.f32.clamp(player_x_px / world_w_px, 0.0f32, 1.0f32)
-    let start_wx = mango_core.wx(sess.doc.player_start_x.to_f64()).to_f32()
+    let start_wx = mango_core.wx(sess.stage_meta.player_start_x.to_f64()).to_f32()
     let score = sess.score
-    let lives = if sess.endless.is_active() { sess.hud.endless_lives } else { sess.lives }
+    let lives = sess.lives
     let hflags = 0u32
     if sess.hud.paused { hflags = hflags | 1u32 }
     if sess.hud.victory { hflags = hflags | 2u32 }
@@ -1631,7 +1718,7 @@ pub fn mango_web_step_and_render(
                             sess.pending_gp_press = false
                             let live_cam_px = std.f32.max(0.0f32, mango_core.px_from_wx(sess.cam_rig.cam_x.to_f64()).to_f32() - mango_core.GAME_W.to_f32() * 0.5f32)
                             step_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
-                            let rep = sess.fw.step(step_inp, fixed_dt)
+                            let rep = sess.fw.step_kinematic(step_inp, fixed_dt)
                             sfx_mask = sfx_mask | step_sfx_mask(mut sess, rep, fixed_dt)
                             if rep.sensor_lighting_changed { sess.renderer.apply_live_lighting(rep.sensor_lighting) }
                             if rep.sensor_camera_zoom_changed { sess.cam_rig.target_zoom = std.f32.clamp(rep.sensor_camera_zoom, 0.55f32, 1.85f32) }
@@ -1663,11 +1750,7 @@ pub fn mango_web_step_and_render(
                                 sess.playtest_last_death_x_px = dx_px
                                 sess.playtest_last_death_y_px = dy_px
                                 sess.playtest_last_death_pit = rep.player_pos.y < -0.5f32 || dy_px > mango_core.FLOOR_Y.to_f32() + 32.0f32
-                                if sess.fw.sensor_inits.len() == sess.fw.sensors.len() && sess.fw.enemy_inits.len() == sess.fw.enemies.len() {
-                                    sess.fw.reset_stage()
-                                } else {
-                                    sess.fw = sess.doc.to_fletch_world()
-                                }
+                                sess.fw.reset_stage()
                                 if sess.playtest_spawn_custom {
                                     let sp = math.Vec3.new(mango_core.wx(sess.playtest_spawn_x.to_f64()).to_f32(), mango_core.wy(sess.playtest_spawn_y.to_f64()).to_f32() + 0.04f32, 0.08f32)
                                     sess.fw.char_state = fletch_physics3d.CharacterState3D.at(sp)
@@ -1714,8 +1797,8 @@ pub fn mango_web_step_and_render(
                     1.0f32
                 }
                 let interp_pt = sess.fw.lerp_player_pos()
-                let focus_x = if sess.studio_mode == .Playtest { interp_pt.x } else { mango_core.wx(sess.doc.player_start_x.to_f64()).to_f32() }
-                let focus_y = if sess.studio_mode == .Playtest { interp_pt.y } else { mango_core.wy(sess.doc.player_start_y.to_f64()).to_f32() }
+                let focus_x = if sess.studio_mode == .Playtest { interp_pt.x } else { mango_core.wx(sess.stage_meta.player_start_x.to_f64()).to_f32() }
+                let focus_y = if sess.studio_mode == .Playtest { interp_pt.y } else { mango_core.wy(sess.stage_meta.player_start_y.to_f64()).to_f32() }
                 let goal_x3 = mango_core.wx(sess.renderer.stage.last_star.x_px.to_f64()).to_f32()
                 let goal_y3 = mango_core.wy(sess.renderer.stage.last_star.y_px.to_f64()).to_f32()
                 sess.cam_rig.lookahead_vx_factor = sess.fw.cam_lookahead_vx_factor
@@ -1723,8 +1806,8 @@ pub fn mango_web_step_and_render(
                 let live_cam = sess.cam_rig.step_full(dt, sess.t_sec, focus_x, focus_y, sess.fw.char_state.vel.x * 48.0f32, -sess.fw.char_state.vel.y * 48.0f32, sess.fw.char_state.grounded, sess.fw.on_climbable, sess.fw.world_w3d, goal_x3, goal_y3, sess.renderer.stage.has_last_star, sess.fw.wonder_active, sess.pose_driver.is_victory, sess.pose_driver.victory_timer, sess.reduced_shake)
                 sess.renderer.shake_amp = 0.0f32
                 let full_vp = fletch_core.RectF.new(0.0f32, 0.0f32, vp.w.to_f32(), vp.h.to_f32())
-                let draw_mx_px = if sess.studio_mode == .Playtest { mango_core.px_from_wx(interp_pt.x.to_f64()) } else { sess.doc.player_start_x.to_f64() }
-                let draw_my_px = if sess.studio_mode == .Playtest { mango_core.py_from_wy(interp_pt.y.to_f64()) - 32.0 } else { (sess.doc.player_start_y - 32.0f32).to_f64() }
+                let draw_mx_px = if sess.studio_mode == .Playtest { mango_core.px_from_wx(interp_pt.x.to_f64()) } else { sess.stage_meta.player_start_x.to_f64() }
+                let draw_my_px = if sess.studio_mode == .Playtest { mango_core.py_from_wy(interp_pt.y.to_f64()) - 32.0 } else { (sess.stage_meta.player_start_y - 32.0f32).to_f64() }
                 let vp_aspect = full_vp.w / std.f32.max(1.0f32, full_vp.h)
                 if sess.studio_mode == .Playtest {
                     let mpose = sess.pose_driver.to_pose(draw_mx_px, draw_my_px, sess.mango_facing_right)
@@ -1810,7 +1893,7 @@ pub fn mango_web_step_and_render(
                             let prev_ps = sess.fw.p_switches_triggered
                             let live_cam_px = std.f32.max(0.0f32, mango_core.px_from_wx(sess.cam_rig.cam_x.to_f64()).to_f32() - mango_core.GAME_W.to_f32() * 0.5f32)
                             step_inp.reveal_x_px = live_cam_px + mango_core.GAME_W.to_f32() + 48.0f32
-                            let rep = sess.fw.step(step_inp, fixed_dt)
+                            let rep = sess.fw.step_kinematic(step_inp, fixed_dt)
                             sfx_mask = sfx_mask | step_sfx_mask(mut sess, rep, fixed_dt)
                             if rep.sensor_lighting_changed { sess.renderer.apply_live_lighting(rep.sensor_lighting) }
                             if rep.sensor_camera_zoom_changed { sess.cam_rig.target_zoom = std.f32.clamp(rep.sensor_camera_zoom, 0.55f32, 1.85f32) }
@@ -1863,47 +1946,18 @@ pub fn mango_web_step_and_render(
                                 sess.sim_accum = 0.0f32
                                 sess.pending_jump_press = false
                                 sess.pending_gp_press = false
-                                if sess.pack_runner.is_active() {
-                                    let (go, left) = sess.pack_runner.on_player_death()
-                                    sess.hud.toast_text = if go { "Pack Game Over!" } else { "Lives remaining: ${left}" }
+                                if sess.lives > 0u32 { sess.lives = sess.lives - 1u32 }
+                                sess.prev_lives = sess.lives
+                                if sess.lives > 0u32 {
+                                    sess.fw.respawn_at_checkpoint()
+                                    sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
+                                    sess.hud.hearts = sess.fw.hearts
+                                    sess.hud.game_over = false
+                                    sess.hud.toast_text = "Checkpoint Respawn · x${sess.lives}"
                                     sess.toast_timer = 2.4f32
-                                    if go { sess.hud.game_over = true } else {
-                                        if sess.fw.sensor_inits.len() == sess.fw.sensors.len() && sess.fw.enemy_inits.len() == sess.fw.enemies.len() {
-                                            sess.fw.reset_stage()
-                                        } else {
-                                            sess.fw = sess.doc.to_fletch_world()
-                                        }
-                                        sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
-                                        reset_edge_trackers(mut sess)
-                                        sess.hud.hearts = sess.fw.hearts
-                                    }
-                                } else if sess.endless.is_active() {
-                                    let (go, left) = sess.endless.on_player_death()
-                                    sess.hud.endless_lives = left
-                                    if go { sess.hud.game_over = true } else {
-                                        if sess.fw.sensor_inits.len() == sess.fw.sensors.len() && sess.fw.enemy_inits.len() == sess.fw.enemies.len() {
-                                            sess.fw.reset_stage()
-                                        } else {
-                                            sess.fw = sess.doc.to_fletch_world()
-                                        }
-                                        sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
-                                        reset_edge_trackers(mut sess)
-                                        sess.hud.hearts = sess.fw.hearts
-                                    }
                                 } else {
-                                    if sess.lives > 0u32 { sess.lives = sess.lives - 1u32 }
-                                    sess.prev_lives = sess.lives
-                                    if sess.lives > 0u32 {
-                                        sess.fw.respawn_at_checkpoint()
-                                        sess.cam_rig.snap_to_player(sess.fw.char_state.pos.x, sess.fw.world_w3d)
-                                        sess.hud.hearts = sess.fw.hearts
-                                        sess.hud.game_over = false
-                                        sess.hud.toast_text = "Checkpoint Respawn · x${sess.lives}"
-                                        sess.toast_timer = 2.4f32
-                                    } else {
-                                        sess.hud.hearts = 0u32
-                                        sess.hud.game_over = true
-                                    }
+                                    sess.hud.hearts = 0u32
+                                    sess.hud.game_over = true
                                 }
                                 last_rep = .Some(move rep)
                                 break
@@ -1918,7 +1972,7 @@ pub fn mango_web_step_and_render(
                                 let w_pts = std.num.min(3u32, rep.wonder_coins_collected) + (if sess.fw.wonder_seed_collected { 1u32 } else { 0u32 })
                                 let is_s = (m_stars + w_pts) >= 6u32 || (m_stars == 3u32 && rep.wonder_coins_collected >= 2u32)
                                 let _ = sess.tracker.record_stage_clear(mango_core.StageClearInput {
-                                    stage_id: sess.doc.id.clone(),
+                                    stage_id: sess.stage_meta.id.clone(),
                                     phase_code: "${sess.hud.active_world}-${sess.hud.active_phase}",
                                     world_number: sess.hud.active_world,
                                     is_custom_stage: sess.hud.active_world == 0u32,
@@ -1932,19 +1986,6 @@ pub fn mango_web_step_and_render(
                                 })
                                 queue_cloud_save(mut sess)
                                 sess.hud.ach_unlocked = sess.tracker.unlocked_ids.len().to_u32()
-                                if sess.pack_runner.is_active() {
-                                    let (done, psn_opt) = sess.pack_runner.on_stage_cleared(sess.hud.timer_sec, rep.coins_collected)
-                                    if psn_opt is .Some(psn) {
-                                        sess.hud.toast_text = if done { "PACK CLEAR! Score ${psn.score}" } else { "Stage Clear! Lives ${psn.lives_remaining}" }
-                                        sess.toast_timer = 2.6f32
-                                    }
-                                } else if sess.endless.is_active() {
-                                    if sess.endless.on_stage_cleared(sess.hud.timer_sec, rep.coins_collected) is .Some(esn) {
-                                        sess.hud.endless_streak = esn.streak
-                                        sess.hud.endless_lives = esn.lives_remaining
-                                        sess.hud.endless_score = esn.score
-                                    }
-                                }
                                 sess.hud.victory = true
                                 last_rep = .Some(move rep)
                                 break
@@ -2081,11 +2122,10 @@ pub fn mango_web_step_and_render(
             if sess.cloud_dirty { flags = flags | FLAG_CLOUD_DIRTY }
             if clip_dirty { flags = flags | FLAG_CLIPBOARD_DIRTY }
             if sess.pending_download_bytes.len() > 0u64 { flags = flags | FLAG_DOWNLOAD_DIRTY }
-            if sess.hud.endless_mode { flags = flags | FLAG_ENDLESS_MODE }
             if sess.fw.in_water_prev { flags = flags | FLAG_IN_WATER }
             flags = flags | sess.sfx_aux_flags
             flags = flags | (std.num.min(15u32, sess.fw.stomp_combo) << FLAG_STOMP_COMBO_SHIFT)
-            out_status[0u64] = biome_to_u32(sess.doc.biome)
+            out_status[0u64] = biome_to_u32(sess.stage_meta.biome)
             out_status[1u64] = sfx_mask
             out_status[2u64] = flags
             out_status[3u64] = sess.hud.coins

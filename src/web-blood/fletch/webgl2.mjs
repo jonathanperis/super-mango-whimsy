@@ -1888,6 +1888,17 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
   const rtFlags = new Uint16Array(128), rtDepthKeep = new Uint8Array(128);
   const physToExtSlice = new Int16Array(128);
   const c3dLastFlip = new Map(), c3dLastEnv = new Map(), c3dLastExtOff = new Map();
+  const c3dLastScene = new Map(), c3dLastModel = new Map(), c3dLastParams = new Map();
+  const f32RangeEq = (arr, a, b, n) => {
+    if (a === b) return true;
+    for (let i = 0; i < n; i++) {
+      if (arr[a + i] !== arr[b + i]) return false;
+    }
+    return true;
+  };
+  const c3dSharedSceneEq = (arr, a, b) => (
+    a === b || (f32RangeEq(arr, a, b, 16) && f32RangeEq(arr, a + 32, b + 32, 88))
+  );
   const clearVal = { r: 0, g: 0, b: 0, a: 1 }, scRectTmp = { x: 0, y: 0, w: 0, h: 0 };
   const writeQuad6 = (dst, o, x0, y0, x1, y1) => {
     dst[o]=x0; dst[o+1]=y0; dst[o+2]=0; dst[o+3]=0; dst[o+4]=x0; dst[o+5]=y1; dst[o+6]=0; dst[o+7]=1;
@@ -1916,6 +1927,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
   let c2dFrameStaging = new Uint8Array(8 * uboAlign);
   let c2dParamsStaging = new Uint8Array(8 * uboAlign);
   const texCache = new Map();
+  const compTexCache = new Map();
   const rtCache = new Map();
   const syncSeen = new Set();
   const seenTexSlots = new Set();
@@ -2011,6 +2023,8 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
     syncSeen.clear(); const alive = syncSeen;
     const src = srcBytes ? (srcBytes instanceof Uint8Array ? srcBytes : new Uint8Array(srcBytes)) : EMPTY_U8;
     if (Array.isArray(descs)) {
+      let c3dBatch = null;
+      const pending = [];
       for (const d of descs) {
         if (!d || !d.gen) continue;
         const skey = shKey(d.slot, d.gen);
@@ -2020,9 +2034,17 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
               d.vsOff + d.vsLen <= src.byteLength &&
               d.vsiOff + d.vsiLen <= src.byteLength &&
               d.fsOff + d.fsLen <= src.byteLength) {
+            pending.push({ d, skey });
+          }
+        }
+      }
+      if (pending.length > 0) {
+        c3dBatch = createGlShaderBatchCompiler(gl);
+        try {
+          for (let pi = 0; pi < pending.length; pi++) {
+            const { d, skey } = pending[pi];
             let prog = null, progInst = null, progSh = null, progShInst = null;
             let progSkinInst = null, progShSkinInst = null;
-            const c3dBatch = createGlShaderBatchCompiler(gl);
             try {
               const vs = c3dDecoder.decode(src.subarray(d.vsOff, d.vsOff + d.vsLen));
               const vsi = c3dDecoder.decode(src.subarray(d.vsiOff, d.vsiOff + d.vsiLen));
@@ -2065,10 +2087,10 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
               }
               console.warn(`[fletch] WebGL2 shader3D ${d.slot}:${d.gen} compile failed:`, err?.message || err);
               c3dProgCache.set(skey, null);
-            } finally {
-              c3dBatch.dispose();
             }
           }
+        } finally {
+          c3dBatch.dispose();
         }
       }
     }
@@ -2100,36 +2122,63 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
     syncSeen.clear(); const alive = syncSeen;
     const src = srcBytes ? (srcBytes instanceof Uint8Array ? srcBytes : new Uint8Array(srcBytes)) : EMPTY_U8;
     if (Array.isArray(descs)) {
+      const pending = [];
       for (const d of descs) {
         if (!d || !d.gen) continue;
         const skey = shKey(d.slot, d.gen);
         alive.add(skey);
         if (!c2dProgCache.has(skey)) {
           if (d.glslLen > 0 && d.glslOff + d.glslLen <= src.byteLength) {
-            try {
-              const fs = c3dDecoder.decode(src.subarray(d.glslOff, d.glslOff + d.glslLen));
-              const isQuad = (d.flags & 8) !== 0;
-              const prog = compileGlProgram(gl, isQuad ? GLSL_M15_VS_C2D_QUAD : GLSL_M15_VS_C2D, fs);
-              bindUboBlock(prog, "UFrame", 0);
-              bindUboBlock(prog, "UParams", 1);
-              setStaticSamplers(prog, [
-                ["_src_tex", 0], ["_depth_tex", 1], ["_shadow_tex", 2], ["_screen_tex", 3],
-                ["_aux0_tex", 4], ["_aux1_tex", 5], ["_aux2_tex", 6], ["_aux3_tex", 7],
-              ]);
-              gs.prog = null; gl.useProgram(null);
-              c2dProgCache.set(skey, {
-                prog, isQuad,
-                usesScreen: (d.flags & 16) !== 0,
-                usesAux: (d.flags & 32) !== 0,
-                flip: gl.getUniformLocation(prog, "u_flip_y"),
-                res: gl.getUniformLocation(prog, "u_res"),
-                screenFlip: gl.getUniformLocation(prog, "u_screen_flip_y"),
-              });
-            } catch (err) {
-              console.warn(`[fletch] WebGL2 shader2D ${d.slot}:${d.gen} compile failed:`, err?.message || err);
-              c2dProgCache.set(skey, null);
+            pending.push({ d, skey });
+          }
+        }
+      }
+      if (pending.length > 0) {
+        const c2dBatch = createGlShaderBatchCompiler(gl);
+        const initC2d = (prog, d, skey) => {
+          bindUboBlock(prog, "UFrame", 0);
+          bindUboBlock(prog, "UParams", 1);
+          setStaticSamplers(prog, [
+            ["_src_tex", 0], ["_depth_tex", 1], ["_shadow_tex", 2], ["_screen_tex", 3],
+            ["_aux0_tex", 4], ["_aux1_tex", 5], ["_aux2_tex", 6], ["_aux3_tex", 7],
+          ]);
+          c2dProgCache.set(skey, {
+            prog, isQuad: (d.flags & 8) !== 0,
+            usesScreen: (d.flags & 16) !== 0,
+            usesAux: (d.flags & 32) !== 0,
+            flip: gl.getUniformLocation(prog, "u_flip_y"),
+            res: gl.getUniformLocation(prog, "u_res"),
+            screenFlip: gl.getUniformLocation(prog, "u_screen_flip_y"),
+          });
+        };
+        try {
+          const specs = new Array(pending.length);
+          for (let pi = 0; pi < pending.length; pi++) {
+            const { d } = pending[pi];
+            const fs = c3dDecoder.decode(src.subarray(d.glslOff, d.glslOff + d.glslLen));
+            specs[pi] = [(d.flags & 8) !== 0 ? GLSL_M15_VS_C2D_QUAD : GLSL_M15_VS_C2D, fs];
+          }
+          try {
+            const linked = c2dBatch.linkBatch(specs);
+            for (let pi = 0; pi < pending.length; pi++) {
+              initC2d(linked[pi], pending[pi].d, pending[pi].skey);
+            }
+          } catch {
+            // Fall back per-shader so one broken descriptor does not poison valid siblings.
+            for (let pi = 0; pi < pending.length; pi++) {
+              const { d, skey } = pending[pi];
+              try {
+                const prog = compileGlProgram(gl, specs[pi][0], specs[pi][1]);
+                initC2d(prog, d, skey);
+              } catch (err) {
+                console.warn(`[fletch] WebGL2 shader2D ${d.slot}:${d.gen} compile failed:`, err?.message || err);
+                c2dProgCache.set(skey, null);
+              }
             }
           }
+          gs.prog = null; gl.useProgram(null);
+        } finally {
+          c2dBatch.dispose();
         }
       }
     }
@@ -2153,7 +2202,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
 
   const syncTangents3D = (v3TangsF32, meshDescs, meshTangsF32) => {
     if (lost || disposed || gl.isContextLost()) return;
-    gl.bindVertexArray(null);
+    gl.bindVertexArray(null); gs.vao = null;
     if (v3TangsF32 && v3TangsF32.length >= 4) {
       const vc = Math.floor(v3TangsF32.length / 4);
       const bytes = vc * 16;
@@ -2206,21 +2255,27 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
 
   const syncSkins3D = (meshDescs, jointsU8, weightsF32, palettesF32, bindings) => {
     if (lost || disposed || gl.isContextLost()) return;
-    gl.bindVertexArray(null);
+    gl.bindVertexArray(null); gs.vao = null;
     skinSd3Map.clear();
     skinD3xMap.clear();
     skinPalCount = 0;
     if (palettesF32 && palettesF32.length >= 1024) {
       const pc = Math.floor(palettesF32.length / 1024);
       const totalBytes = pc * bonesUboStride;
-      if (totalBytes > glBonesStaging.byteLength) glBonesStaging = new Uint8Array(totalBytes);
       const pBytes = new Uint8Array(palettesF32.buffer, palettesF32.byteOffset, pc * M15_BONES_BYTES);
-      for (let pi = 0; pi < pc; pi++) {
-        glBonesStaging.set(pBytes.subarray(pi * M15_BONES_BYTES, (pi + 1) * M15_BONES_BYTES), pi * bonesUboStride);
-      }
       gl.bindBuffer(gl.UNIFORM_BUFFER, glBonesUbo);
+      const prevCap = glBonesUboCap;
       glBonesUboCap = ensureGlCap(glBonesUbo, gl.UNIFORM_BUFFER, glBonesUboCap, totalBytes);
-      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, glBonesStaging.subarray(0, totalBytes));
+      if (glBonesUboCap !== prevCap) { gs.uboBuf.fill(undefined); gs.uboOff.fill(-1); gs.uboSz.fill(-1); }
+      if (bonesUboStride === M15_BONES_BYTES) {
+        gl.bufferSubData(gl.UNIFORM_BUFFER, 0, pBytes);
+      } else {
+        if (totalBytes > glBonesStaging.byteLength) glBonesStaging = new Uint8Array(totalBytes);
+        for (let pi = 0; pi < pc; pi++) {
+          glBonesStaging.set(pBytes.subarray(pi * M15_BONES_BYTES, (pi + 1) * M15_BONES_BYTES), pi * bonesUboStride);
+        }
+        gl.bufferSubData(gl.UNIFORM_BUFFER, 0, glBonesStaging.subarray(0, totalBytes));
+      }
       gl.bindBuffer(gl.UNIFORM_BUFFER, null);
       skinPalCount = pc;
     }
@@ -2371,6 +2426,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
             gl.bindTexture(gl.TEXTURE_2D, cached.tex);
             gl.generateMipmap(gl.TEXTURE_2D);
           }
+          gs.tex.fill(undefined); gs.actTex = -1;
         } else {
           cached.aniso = aniso;
           if (cached.byteLen !== byteLen || cached.h1 !== h1 || cached.h2 !== h2) {
@@ -2378,6 +2434,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
             gl.bindTexture(gl.TEXTURE_2D, cached.tex);
             gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, tw, th, gl.RGBA, gl.UNSIGNED_BYTE, px);
             if (wantMips) gl.generateMipmap(gl.TEXTURE_2D);
+            gs.tex.fill(undefined); gs.actTex = -1;
             cached.h1 = h1;
             cached.h2 = h2;
             cached.byteLen = byteLen;
@@ -2388,13 +2445,16 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
         if (wantMips) texHasMips.add(slot);
       }
       for (const [slot, cached] of texCache.entries()) {
-        if (cached.isCompressed) {
+        if (!seenTexSlots.has(slot)) {
+          gl.deleteTexture(cached.tex);
+          texCache.delete(slot);
+        }
+      }
+      if (compTexCache.size > 0) {
+        for (const [slot, cached] of compTexCache.entries()) {
           texMap.set(slot, cached.tex);
           texAnisoMap.set(slot, cached.aniso || 0);
           if ((cached.mipCount || 1) > 1) texHasMips.add(slot);
-        } else if (!seenTexSlots.has(slot)) {
-          gl.deleteTexture(cached.tex);
-          texCache.delete(slot);
         }
       }
 
@@ -2445,17 +2505,19 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
       gl.bindBuffer(gl.UNIFORM_BUFFER, glEnvUbo);
       gl.bufferSubData(gl.UNIFORM_BUFFER, 0, envUboStaging);
       physToExtSlice.fill(-1);
-      physToExtSlice[0] = 0;
-      let activeExtSlices = 1;
+      let activeExtSlices = 0;
       for (let i = 0; i < d3x.length; i++) {
         const rt = d3x[i].targetRt & 0xFF;
-        if (rt > 0 && rt < 128) {
+        if (rt === 0) {
+          if (physToExtSlice[0] < 0) physToExtSlice[0] = activeExtSlices++;
+        } else if (rt < 128) {
           const phys = rtPhys[rt] || rt;
           if (phys > 0 && phys < 128 && physToExtSlice[phys] < 0) {
             physToExtSlice[phys] = activeExtSlices++;
           }
         }
       }
+      if (activeExtSlices === 0) { physToExtSlice[0] = 0; activeExtSlices = 1; }
       const extCount = ext3dPalCount > 0 ? ext3dPalCount : 1;
       const needExtBytes = activeExtSlices * extCount * extUboStride;
       if (needExtBytes > ext3dPerRtStaging.byteLength) {
@@ -2473,18 +2535,20 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
           ext3dPerRtF32[fOff + 43] = vpH;
         }
       };
-      fillExtSlice(0, curW, curH);
+      if (physToExtSlice[0] >= 0) fillExtSlice(physToExtSlice[0], curW, curH);
       for (let i = 0; i < rtds.length; i++) {
         const rt = rtds[i];
         const sliceIdx = (rt.physSlot > 0 && rt.physSlot <= maxPhysSlot && rtDimsW[rt.passSlot] > 0) ? physToExtSlice[rt.physSlot] : -1;
-        if (sliceIdx > 0) fillExtSlice(sliceIdx, rt.width, rt.height);
+        if (sliceIdx >= 0) fillExtSlice(sliceIdx, rt.width, rt.height);
       }
+      const prevExtCap = glExt3dUboCap;
       glExt3dUboCap = ensureGlCap(glExt3dUbo, gl.UNIFORM_BUFFER, glExt3dUboCap, needExtBytes);
+      if (glExt3dUboCap !== prevExtCap) { gs.uboBuf.fill(undefined); gs.uboOff.fill(-1); gs.uboSz.fill(-1); }
       gl.bufferSubData(gl.UNIFORM_BUFFER, 0, ext3dPerRtStaging, 0, needExtBytes);
       gl.bindBuffer(gl.UNIFORM_BUFFER, null);
       const extOffFor = (rtSlot, d3i) => {
         const phys = rtSlot > 0 ? (rtPhys[rtSlot] || rtSlot) : 0;
-        const sliceIdx = (phys > 0 && phys < 128 && physToExtSlice[phys] >= 0) ? physToExtSlice[phys] : 0;
+        const sliceIdx = (phys >= 0 && phys < 128 && physToExtSlice[phys] >= 0) ? physToExtSlice[phys] : 0;
         const ei = (ext3dDrawIdx && d3i < ext3dDrawIdx.length && ext3dDrawIdx[d3i] < extCount) ? ext3dDrawIdx[d3i] : 0;
         return (sliceIdx * extCount + ei) * extUboStride;
       };
@@ -2620,10 +2684,11 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
         if (c2.stencilMode !== 0) rtFlags[c2.targetRt] |= ov ? 64 : 2;
       }
 
-      resetGlState();
-      c3dLastFlip.clear();
       c3dLastEnv.clear();
       c3dLastExtOff.clear();
+      c3dLastScene.clear();
+      c3dLastModel.clear();
+      c3dLastParams.clear();
 
       // 1. Shadow depth FBO pass (single shadow map or 2-cascade side-by-side CSM atlas).
       if (ex.hasShadow && ex.shadowMapSize > 0) {
@@ -2634,6 +2699,9 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
           c3dLastFlip.clear();
           c3dLastEnv.clear();
           c3dLastExtOff.clear();
+          c3dLastScene.clear();
+          c3dLastModel.clear();
+          c3dLastParams.clear();
         }
         setFbo(shadowFbo);
         gl.viewport(0, 0, ex.csmEnabled ? shadowSize * 2 : shadowSize, shadowSize);
@@ -2788,17 +2856,31 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
               const activeProg = useSkinC3 ? cEnt.progSkinInst : (isInst ? cEnt.progInst : cEnt.prog);
               useProg(activeProg);
               if (c3dLastFlip.get(activeProg) !== flipY) { gl.uniform1f(loc.flip, flipY); c3dLastFlip.set(activeProg, flipY); }
-              gl.uniformMatrix4fv(loc.vp, false, c3dDrawsF32, sOff, 16);
-              gl.uniformMatrix4fv(loc.model, false, c3dDrawsF32, sOff + 16, 16);
-              gl.uniformMatrix4fv(loc.lvp, false, c3dDrawsF32, sOff + 32, 16);
-              gl.uniform4fv(loc.cam, c3dDrawsF32, sOff + 48, 4);
-              gl.uniform4fv(loc.ldir, c3dDrawsF32, sOff + 52, 4);
-              gl.uniform4fv(loc.lcol, c3dDrawsF32, sOff + 56, 4);
-              gl.uniform4fv(loc.fcol, c3dDrawsF32, sOff + 60, 4);
-              gl.uniform4fv(loc.fpar, c3dDrawsF32, sOff + 64, 4);
-              gl.uniform4fv(loc.epar, c3dDrawsF32, sOff + 68, 4);
-              if (loc.rig) gl.uniform4fv(loc.rig, c3dDrawsF32, sOff + 72, 48);
-              if (loc.params) gl.uniform4fv(loc.params, c3dDrawsF32, pOff, 256);
+              const prevS = c3dLastScene.get(activeProg);
+              if (prevS === undefined || !c3dSharedSceneEq(c3dDrawsF32, prevS, sOff)) {
+                gl.uniformMatrix4fv(loc.vp, false, c3dDrawsF32, sOff, 16);
+                gl.uniformMatrix4fv(loc.lvp, false, c3dDrawsF32, sOff + 32, 16);
+                gl.uniform4fv(loc.cam, c3dDrawsF32, sOff + 48, 4);
+                gl.uniform4fv(loc.ldir, c3dDrawsF32, sOff + 52, 4);
+                gl.uniform4fv(loc.lcol, c3dDrawsF32, sOff + 56, 4);
+                gl.uniform4fv(loc.fcol, c3dDrawsF32, sOff + 60, 4);
+                gl.uniform4fv(loc.fpar, c3dDrawsF32, sOff + 64, 4);
+                gl.uniform4fv(loc.epar, c3dDrawsF32, sOff + 68, 4);
+                if (loc.rig) gl.uniform4fv(loc.rig, c3dDrawsF32, sOff + 72, 48);
+                c3dLastScene.set(activeProg, sOff);
+              }
+              const prevM = c3dLastModel.get(activeProg);
+              if (prevM === undefined || !f32RangeEq(c3dDrawsF32, prevM, sOff + 16, 16)) {
+                gl.uniformMatrix4fv(loc.model, false, c3dDrawsF32, sOff + 16, 16);
+                c3dLastModel.set(activeProg, sOff + 16);
+              }
+              if (loc.params) {
+                const prevP = c3dLastParams.get(activeProg);
+                if (prevP === undefined || !f32RangeEq(c3dDrawsF32, prevP, pOff, 256)) {
+                  gl.uniform4fv(loc.params, c3dDrawsF32, pOff, 256);
+                  c3dLastParams.set(activeProg, pOff);
+                }
+              }
               if (loc.env) {
                 const envSrc = safeEnvGl ? envArrC3d : envRaw;
                 if (c3dLastEnv.get(activeProg) !== envSrc) {
@@ -3273,26 +3355,26 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
       if (validMips < cd.mipCount) {
         console.warn(`[fletch] compressed texture slot ${cd.slot} truncated (${validMips}/${cd.mipCount} mips fit in ${cd.byteLen}B)`);
       }
-      let cached = texCache.get(cd.slot);
+      let cached = compTexCache.get(cd.slot);
       if (validMips === 0) {
-        if (cached) { gl.deleteTexture(cached.tex); texCache.delete(cd.slot); }
+        if (cached) { gl.deleteTexture(cached.tex); compTexCache.delete(cd.slot); }
         continue;
       }
       seen.add(cd.slot);
       const [h1, h2] = hashRgbaWords(bytes, cd.byteOffset, cd.byteLen);
       const cAniso = ((cd.pad || 0) >>> 2) & 7;
-      if (cached && cached.isCompressed && cached.w === cd.width && cached.h === cd.height && cached.fmt === cd.fmt && (cached.mipCount || 1) === validMips && cached.byteLen === cd.byteLen && cached.h1 === h1 && cached.h2 === h2) {
+      if (cached && cached.w === cd.width && cached.h === cd.height && cached.fmt === cd.fmt && (cached.mipCount || 1) === validMips && cached.byteLen === cd.byteLen && cached.h1 === h1 && cached.h2 === h2) {
         cached.aniso = cAniso;
         continue;
       }
-      if (cached && (!cached.isCompressed || cached.w !== cd.width || cached.h !== cd.height || cached.fmt !== cd.fmt || (cached.mipCount || 1) !== validMips)) {
+      if (cached && (cached.w !== cd.width || cached.h !== cd.height || cached.fmt !== cd.fmt || (cached.mipCount || 1) !== validMips)) {
         gl.deleteTexture(cached.tex);
         cached = null;
       }
       if (!cached) {
         const t = gl.createTexture();
         cached = { tex: t, w: cd.width, h: cd.height, fmt: cd.fmt, mipCount: validMips, byteLen: cd.byteLen, h1, h2, aniso: cAniso, isCompressed: true };
-        texCache.set(cd.slot, cached);
+        compTexCache.set(cd.slot, cached);
       } else {
         cached.aniso = cAniso;
         cached.byteLen = cd.byteLen;
@@ -3300,6 +3382,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
         cached.h2 = h2;
       }
       gl.bindTexture(gl.TEXTURE_2D, cached.tex);
+      gs.tex.fill(undefined); gs.actTex = -1;
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, validMips > 1 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, Math.max(0, validMips - 1));
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -3319,10 +3402,10 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
         cur += sz;
       }
     }
-    for (const [slot, cached] of texCache.entries()) {
-      if (cached.isCompressed && !seen.has(slot)) {
+    for (const [slot, cached] of compTexCache.entries()) {
+      if (!seen.has(slot)) {
         gl.deleteTexture(cached.tex);
-        texCache.delete(slot);
+        compTexCache.delete(slot);
       }
     }
   };
@@ -3336,6 +3419,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
     curH = ph;
     canvas.width = pw;
     canvas.height = ph;
+    resetGlState();
     const sg0 = screenGrabGlMap.get(0);
     if (sg0) { gl.deleteFramebuffer(sg0.fbo); gl.deleteTexture(sg0.tex); screenGrabGlMap.delete(0); }
     return { width: curW, height: curH };
@@ -3367,6 +3451,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
       if (skipGlDelete) {
         meshCache.clear();
         texCache.clear();
+        compTexCache.clear();
         rtCache.clear();
         c3dProgCache.clear();
         c2dProgCache.clear();
@@ -3385,6 +3470,8 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
       meshCache.clear();
       for (const c of texCache.values()) gl.deleteTexture(c.tex);
       texCache.clear();
+      for (const c of compTexCache.values()) gl.deleteTexture(c.tex);
+      compTexCache.clear();
       for (const c of rtCache.values()) { gl.deleteFramebuffer(c.fbo); gl.deleteFramebuffer(c.colorFbo); if (c.stencilRb) gl.deleteRenderbuffer(c.stencilRb); gl.deleteTexture(c.depthTex); gl.deleteTexture(c.colorTex); }
       rtCache.clear();
       for (const cEnt of c3dProgCache.values()) {
