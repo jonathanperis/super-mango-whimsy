@@ -608,11 +608,11 @@ pub fn mango_web_create(w: u32, h: u32, start_studio: u32, comp_tex_mask: u32) -
         } else {
             bank.populate_procedural_fallbacks()
         }
+        let defer_init = (start_studio & 4u32) != 0u32
         let init_vis = mango_render.builtin_stage_1_1_visual()
         let doc = mango_studio_core.StudioDoc.new_template(init_vis.biome, "w1_p1", "Sunpetal Outskirts")
         let init_coins = count_doc_coins(doc)
-        let fw = doc.to_fletch_world()
-        let defer_init = (start_studio & 4u32) != 0u32
+        let fw = if defer_init { mango_core.MangoFletchWorld.new_empty(0u32) } else { doc.to_fletch_world() }
         let renderer = mango_render.DioramaRenderer.create_ex(web_gpu_pipeline_config(cw, ch), move init_vis, defer_init)
         apply_session_graphics_options(mut renderer.config, 2u32, true, true, true)
         let hud = mango_studio_core.CampaignHudState.new(doc.name, doc.biome, 1u32, 1u32)

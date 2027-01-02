@@ -577,6 +577,12 @@ pub struct MangoFletchWorld {
     pub carried_plat_vy: f32 = 0.0f32
     pub prev_player_pos: math.Vec3 = math.Vec3.ZERO
     pub render_alpha: f32 = 1.0f32
+    scratch_mp_vis: Vec<bool> = []
+    scratch_mp_deltas: Vec<(u64, f32, f32)> = []
+    scratch_bp_spans: Vec<(f32, f32)> = []
+    scratch_wb_spans: Vec<(f32, f32)> = []
+    scratch_pending_signals: Vec<(u64, u8, bool)> = []
+    scratch_s_vis: Vec<bool> = []
 }
 
 priv fn fw_doc_f32(node: view std.json.DocNode, key: str, fallback: f32) -> f32 {

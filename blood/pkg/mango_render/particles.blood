@@ -368,7 +368,7 @@ priv fn default_surface_for_biome(biome: mango_core.BiomeId) -> mango_core.Surfa
     }
 }
 
-/// Procedural 64x64 5-lobe puffy toon cloud matching `createSoftPuffTexture` in `particles.ts`.
+/// Procedural 32x32 5-lobe puffy toon cloud matching `createSoftPuffTexture` in `particles.ts`.
 priv fn make_proc_puff_tex(size: u32) -> image.Image {
     let px: Vec<u8> = Vec.with_capacity_u8(size.to_u64() * size.to_u64() * 4u64)
     let inv = 128.0f32 / size.to_f32()
@@ -387,13 +387,24 @@ priv fn make_proc_puff_tex(size: u32) -> image.Image {
                 let cx = lx[k]
                 let cy = ly[k]
                 let rad = lr[k]
-                let d_rim = std.f32.hypot(fx - cx, fy - cy) - (rad + 3.2f32)
-                if d_rim < min_edge { min_edge = d_rim }
-                if d_rim <= 0.0f32 { in_rim = true }
-                if std.f32.hypot(fx - cx, fy - cy) <= rad { in_body = true }
-                let hx = cx - rad * 0.12f32
-                let hy = cy - rad * 0.16f32
-                if std.f32.hypot(fx - hx, fy - hy) <= rad * 0.84f32 { in_crown = true }
+                let dx = fx - cx
+                let dy = fy - cy
+                let d2 = dx * dx + dy * dy
+                let rim_r = rad + 3.2f32
+                let rim_outer = rim_r + 2.2f32
+                if d2 < rim_outer * rim_outer {
+                    let dist = std.f32.sqrt(d2)
+                    let d_rim = dist - rim_r
+                    if d_rim < min_edge { min_edge = d_rim }
+                    if d_rim <= 0.0f32 { in_rim = true }
+                    if dist <= rad { in_body = true }
+                }
+                if !in_crown {
+                    let hx = fx - (cx - rad * 0.12f32)
+                    let hy = fy - (cy - rad * 0.16f32)
+                    let cr = rad * 0.84f32
+                    if hx * hx + hy * hy <= cr * cr { in_crown = true }
+                }
             }
             if in_crown {
                 px.push(255u8); px.push(253u8); px.push(246u8); px.push(255u8)
@@ -597,7 +608,7 @@ priv fn build_ambient_weather(biome: mango_core.BiomeId) -> Vec<AmbientMote> {
 }
 
 pub fn ParticleSystem3D.create(biome: mango_core.BiomeId) -> ParticleSystem3D needs { fletch_2d.Draw, fletch_3d.Draw3D } {
-    let puff_tex = fletch_2d.load_texture_srgb(make_proc_puff_tex(64u32))
+    let puff_tex = fletch_2d.load_texture_srgb(make_proc_puff_tex(32u32))
     let glint_tex = fletch_2d.load_texture_srgb(make_proc_glint_tex(64u32))
     fletch_2d.set_texture_wrap(puff_tex, .Clamp)
     fletch_2d.set_texture_wrap(glint_tex, .Clamp)

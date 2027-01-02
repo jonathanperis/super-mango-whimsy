@@ -822,8 +822,9 @@ test "PR46 Vogel-disk linear DoF, sun shafts, overhead boughs, and comet ribbon"
     provide { fletch.Headless.Software(64u32, 64u32) } {
         let sb = ShaderBank.load()
         assert !sb.dof_2d.is_none()
-        assert !sb.god_rays_2d.is_none()
-        assert sb.loaded_count == 11u32
+        assert sb.god_rays_2d.is_none()
+        assert !sb.output_grade_2d.is_none()
+        assert sb.loaded_count == 10u32
         sb.unload()
     }
 }
@@ -860,11 +861,12 @@ test "PR47 craggy mountain/boulder sculpting, magma spider contrast, and silk au
     provide { fletch.Headless.Software(64u32, 64u32) } {
         let sb = ShaderBank.load()
         assert !sb.dof_2d.is_none()
-        assert !sb.god_rays_2d.is_none()
+        assert sb.god_rays_2d.is_none()
+        assert !sb.output_grade_2d.is_none()
         assert !sb.sky_dome.is_none()
         assert !sb.water.is_none()
         assert !sb.backdrop_clay.is_none()
-        assert sb.loaded_count == 11u32
+        assert sb.loaded_count == 10u32
         sb.unload()
     }
 }
@@ -1026,7 +1028,7 @@ test "PR57 matte extra lights, wonder mist night tint, warm W2/W3/W5 palettes, a
     assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
     provide { fletch.Headless.Software(64u32, 36u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 11u32
+        assert sb.loaded_count == 10u32
         sb.unload()
         let bank = AssetBank.new()
         bank.populate_procedural_fallbacks()
@@ -1074,7 +1076,7 @@ test "PR58 W2 organic clay cliff, W5/W6/W7 cliff brightness, W3 rose sky, and lu
     assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
     provide { fletch.Headless.Software(64u32, 64u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 11u32
+        assert sb.loaded_count == 10u32
         sb.unload()
     }
 }
@@ -1096,7 +1098,7 @@ test "PR59 W7 XY hub torus, W3 rose-lilac basalt, W4 vortex/corona, W1 Wonder & 
     assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
     provide { fletch.Headless.Software(64u32, 64u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 11u32
+        assert sb.loaded_count == 10u32
         sb.unload()
 
         let base = builtin_stage_1_1_visual()
@@ -1134,7 +1136,7 @@ test "PR60 billboard warmup, W1 turf B-floor formula, W4 HDR corona, W5 lancet/w
     assert rep.all_ok && rep.shaders_parsed == 7u32 && rep.targets_emitted == 35u32
     provide { fletch.Headless.Software(64u32, 64u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 11u32
+        assert sb.loaded_count == 10u32
         sb.unload()
 
         let st3 = builtin_stage_1_1_visual()
@@ -1263,7 +1265,7 @@ test "PR77 fused output_grade_2d sample_aux(0) compiles across 5 targets and ren
         let sb = ShaderBank.load()
         assert !sb.output_grade_2d.is_none()
         assert !sb.fxaa_cas_2d.is_none()
-        assert sb.loaded_count == 11u32
+        assert sb.loaded_count == 10u32
         sb.unload()
 
         let bank = AssetBank.new()
@@ -1493,7 +1495,7 @@ test "PR79 visual craft parity: shaded clouds, warm gold coins, layered alpine p
 
     provide { fletch.Headless.Software(64u32, 36u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 11u32
+        assert sb.loaded_count == 10u32
         sb.unload()
 
         let st1 = builtin_stage_1_1_visual()
@@ -1743,7 +1745,7 @@ test "PR86 all-biome visual craft: Cloudspire/Canopy flora, 10/10 shaders, sculp
 
     provide { fletch.Headless.Software(64u32, 36u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 11u32
+        assert sb.loaded_count == 10u32
         sb.unload()
 
         let st_base = builtin_stage_1_1_visual()
@@ -1838,7 +1840,7 @@ test "PR87 axe-arch hub grounding, spike girders, 4-biome headless render, and s
 
     provide { fletch.Headless.Software(64u32, 36u32) } {
         let sb = ShaderBank.load()
-        assert sb.loaded_count == 11u32
+        assert sb.loaded_count == 10u32
         sb.unload()
 
         let biomes: [mango_core.BiomeId; 4] = [
@@ -1961,7 +1963,7 @@ test "PR88 pier grounding, smoke normals, in-place resize, direct output grade, 
         assert r.config.width == 80u32 && r.config.height == 48u32
         assert r.terrain.gap_centers_x.len() == gaps_before
         assert r.kit.opaque_verts == kit_before
-        assert r.shaders.loaded_count == shaders_before && shaders_before == 11u32
+        assert r.shaders.loaded_count == shaders_before && shaders_before == 10u32
         assert r.bloom.mips.len() > 0u64
         r.render_frame(mut bank, stage_1_1_spawn_cam_x(), 64.0, 220.0, 0.5f32, 0.0f32)
         let img = fletch.Headless.snapshot_image()
@@ -2333,8 +2335,13 @@ test "wave20_wonder_env_map_lifecycle" {
         cfg.width = 64u32
         cfg.height = 36u32
         let r = DioramaRenderer.create(cfg, builtin_stage_1_1_visual())
+        // Lazy-built on first frame with wonder_mix > 0.05 to speed up cold start.
+        assert r.wonder_env_map_tex.is_none()
+        let bank = AssetBank.new()
+        r.render_frame(mut bank, 4.35f32, 160.0, 220.0, 0.5f32, 1.0f32)
         assert !r.wonder_env_map_tex.is_none()
         r.unload()
+        bank.unload()
         assert r.wonder_env_map_tex.is_none()
     }
 }
@@ -4347,4 +4354,50 @@ test "wave49c_asset_rev_biome_overrides_overlapping_gaps_and_renderer_guards" {
         r.unload()
     }
 }
+
+test "wave50c_zero_alloc_lights_dirty_interaction_and_dummy_fw" {
+    // 1. Zero-alloc stack top-K light selector matches select_nearest_12 ordering within cull window.
+    let lm = mango_core.LocalLightManager.new()
+    let l_in: Vec<mango_core.LocalLightInput> = [
+        mango_core.LocalLightInput { id: "far", x: 40.0, y: 1.0, z: 0.0, radius: 3.0, color_hex: "#ffffff", intensity: 1.0, flicker_amp: 0.0, flicker_freq: 0.0, phase: 0.0, priority: 10.0, hero_shadow: false },
+        mango_core.LocalLightInput { id: "mid_lo", x: 7.0, y: 1.0, z: 0.0, radius: 3.0, color_hex: "#ffffff", intensity: 1.0, flicker_amp: 0.0, flicker_freq: 0.0, phase: 0.0, priority: 1.0, hero_shadow: false },
+        mango_core.LocalLightInput { id: "mid_hi", x: 7.0, y: 1.0, z: 0.0, radius: 3.0, color_hex: "#ffffff", intensity: 1.0, flicker_amp: 0.0, flicker_freq: 0.0, phase: 0.0, priority: 5.0, hero_shadow: false },
+        mango_core.LocalLightInput { id: "near", x: 5.5, y: 1.0, z: 0.0, radius: 3.0, color_hex: "#ffffff", intensity: 1.0, flicker_amp: 0.0, flicker_freq: 0.0, phase: 0.0, priority: 2.0, hero_shadow: false },
+    ]
+    let _ = lm.set_lights(l_in, -2.0, 50.0)
+    let idxs: [u64; 12] = [0u64; 12]
+    let n = lm.select_nearest_12_indices(5.0, 6u64, mut idxs)
+    assert n == 3u64
+    assert lm.lights[idxs[0u64]].id == "near"
+    assert lm.lights[idxs[1u64]].id == "mid_hi"
+    assert lm.lights[idxs[2u64]].id == "mid_lo"
+
+    // 2. Dirty-rect WorldInteractionField stamps and decays back to idle cleanly.
+    let field = mango_core.WorldInteractionField.new()
+    field.stamp_impulse(1.0, 0.0, 1.2, 1.0, false)
+    assert field.sample_at_world(1.0, 0.0).trail > 0.1
+    for _ in 0..80 {
+        field.step_decay(0.25)
+    }
+    assert field.sample_at_world(1.0, 0.0).trail == 0.0
+
+    // 3. Persistent dummy_fw & interaction_img reused across non-live renders.
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let cfg = RenderPipelineConfig.software_320x180()
+        cfg.width = 64u32
+        cfg.height = 36u32
+        let r = DioramaRenderer.create(cfg, builtin_stage_1_1_visual())
+        assert r.dummy_fw is .None
+        assert r.interaction_img.pixels.len() == mango_core.INTERACTION_FIELD_W * mango_core.INTERACTION_FIELD_H * 4u64
+        let bank = AssetBank.new()
+        r.render_frame(mut bank, 4.35f32, 160.0, 220.0, 0.5f32, 0.0f32)
+        assert r.dummy_fw is .Some(_)
+        assert r.wonder_env_map_tex.is_none()
+        r.render_frame(mut bank, 4.35f32, 160.0, 220.0, 0.6f32, 0.0f32)
+        assert r.dummy_fw is .Some(_)
+        r.unload()
+        bank.unload()
+    }
+}
+
 

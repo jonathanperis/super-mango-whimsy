@@ -620,6 +620,73 @@ priv fn replace_sfx_slot(mut slot: fletch_audio.SoundId, bytes: [u8]) -> u32 nee
     if err { 1u32 } else { 0u32 }
 }
 
+priv fn fill_fallback_slot(mut slot: fletch_audio.SoundId, preset: fletch_audio.SfxPreset) needs { fletch_audio.Audio } {
+    if slot.is_none() {
+        slot = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, preset))
+    }
+}
+
+/// Populates procedural fallback SFX only for slots left empty after MP3 loading.
+pub fn WorldAudioState.fill_missing_fallback_sfx(mut st: WorldAudioState) needs { fletch_audio.Audio } {
+    fill_fallback_slot(mut st.sfx_coin_id, .Coin)
+    fill_fallback_slot(mut st.sfx_jump_id, .Jump)
+    fill_fallback_slot(mut st.sfx_land_grass_id, .Blip)
+    fill_fallback_slot(mut st.sfx_land_wood_id, .Hit)
+    fill_fallback_slot(mut st.sfx_step_grass_id, .Blip)
+    fill_fallback_slot(mut st.sfx_step_wood_id, .Blip)
+    fill_fallback_slot(mut st.sfx_skid_id, .Blip)
+    fill_fallback_slot(mut st.sfx_climb_id, .Blip)
+    fill_fallback_slot(mut st.sfx_stomp_id, .Hit)
+    fill_fallback_slot(mut st.sfx_bounce_small_id, .Jump)
+    fill_fallback_slot(mut st.sfx_bounce_id, .Powerup)
+    fill_fallback_slot(mut st.sfx_bounce_high_id, .Powerup)
+    fill_fallback_slot(mut st.sfx_ground_pound_id, .Explosion)
+    fill_fallback_slot(mut st.sfx_hurt_id, .Explosion)
+    fill_fallback_slot(mut st.sfx_checkpoint_id, .Blip)
+    fill_fallback_slot(mut st.sfx_star_id, .Powerup)
+    fill_fallback_slot(mut st.sfx_goal_id, .Powerup)
+    fill_fallback_slot(mut st.sfx_extra_life_id, .Powerup)
+    fill_fallback_slot(mut st.sfx_game_over_id, .Explosion)
+    fill_fallback_slot(mut st.sfx_water_splash_id, .Blip)
+    fill_fallback_slot(mut st.sfx_bridge_creak_id, .Hit)
+    fill_fallback_slot(mut st.sfx_crumble_id, .Explosion)
+    fill_fallback_slot(mut st.sfx_float_crumble_id, .Explosion)
+    fill_fallback_slot(mut st.sfx_pause_open_id, .Blip)
+    fill_fallback_slot(mut st.sfx_ui_click_id, .Blip)
+    if st.sfx_waterfall_loop_id.is_none() {
+        st.sfx_waterfall_loop_id = fletch_audio.load_sound_clip(make_waterfall_noise_clip(48000u32))
+    }
+}
+
+priv fn make_sfx_state_ex(
+    bass_id: fletch_audio.MusicId,
+    flute_id: fletch_audio.MusicId,
+    perc_id: fletch_audio.MusicId,
+    ambience_id: fletch_audio.MusicId,
+    synced: u32,
+    intensity: f32,
+    load_failures: u32,
+    synth_fallbacks: bool,
+) -> WorldAudioState needs { fletch_audio.Audio } {
+    let st = WorldAudioState.empty()
+    st.bass_id = bass_id
+    st.flute_id = flute_id
+    st.perc_id = perc_id
+    st.ambience_id = ambience_id
+    st.sfx_voice_hop_id = fletch_audio.SoundId.NONE
+    st.sfx_voice_ouch_id = fletch_audio.SoundId.NONE
+    st.sfx_voice_yay_id = fletch_audio.SoundId.NONE
+    st.synced_count = synced
+    st.current_intensity = intensity
+    st.load_failures = load_failures
+    if synth_fallbacks {
+        st.fill_missing_fallback_sfx()
+    } else {
+        st.sfx_waterfall_loop_id = fletch_audio.load_sound_clip(make_waterfall_noise_clip(48000u32))
+    }
+    st
+}
+
 priv fn make_default_sfx_state(
     bass_id: fletch_audio.MusicId,
     flute_id: fletch_audio.MusicId,
@@ -629,44 +696,7 @@ priv fn make_default_sfx_state(
     intensity: f32,
     load_failures: u32,
 ) -> WorldAudioState needs { fletch_audio.Audio } {
-    let st = WorldAudioState.empty()
-    st.bass_id = bass_id
-    st.flute_id = flute_id
-    st.perc_id = perc_id
-    st.ambience_id = ambience_id
-    st.sfx_coin_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Coin))
-    st.sfx_jump_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Jump))
-    st.sfx_land_grass_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Blip))
-    st.sfx_land_wood_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Hit))
-    st.sfx_step_grass_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Blip))
-    st.sfx_step_wood_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Blip))
-    st.sfx_skid_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Blip))
-    st.sfx_climb_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Blip))
-    st.sfx_stomp_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Hit))
-    st.sfx_bounce_small_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Jump))
-    st.sfx_bounce_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Powerup))
-    st.sfx_bounce_high_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Powerup))
-    st.sfx_ground_pound_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Explosion))
-    st.sfx_hurt_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Explosion))
-    st.sfx_checkpoint_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Blip))
-    st.sfx_star_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Powerup))
-    st.sfx_goal_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Powerup))
-    st.sfx_extra_life_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Powerup))
-    st.sfx_game_over_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Explosion))
-    st.sfx_water_splash_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Blip))
-    st.sfx_bridge_creak_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Hit))
-    st.sfx_crumble_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Explosion))
-    st.sfx_float_crumble_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Explosion))
-    st.sfx_voice_hop_id = fletch_audio.SoundId.NONE
-    st.sfx_voice_ouch_id = fletch_audio.SoundId.NONE
-    st.sfx_voice_yay_id = fletch_audio.SoundId.NONE
-    st.sfx_pause_open_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Blip))
-    st.sfx_ui_click_id = fletch_audio.load_sound_clip(fletch_audio.SoundClip.sfx(48000u32, .Blip))
-    st.sfx_waterfall_loop_id = fletch_audio.load_sound_clip(make_waterfall_noise_clip(48000u32))
-    st.synced_count = synced
-    st.current_intensity = intensity
-    st.load_failures = load_failures
-    st
+    make_sfx_state_ex(bass_id, flute_id, perc_id, ambience_id, synced, intensity, load_failures, true)
 }
 
 /// Replaces procedural fallback SFX slots with decoded handcrafted `.mp3` assets (keeping fallback when empty).
@@ -716,6 +746,16 @@ pub fn WorldAudioState.load_and_start_world1(
     perc_mp3: [u8],
     ambience_mp3: [u8],
 ) -> WorldAudioState needs { fletch_audio.Audio } {
+    WorldAudioState.load_and_start_world1_ex(bass_mp3, flute_mp3, perc_mp3, ambience_mp3, true)
+}
+
+pub fn WorldAudioState.load_and_start_world1_ex(
+    bass_mp3: [u8],
+    flute_mp3: [u8],
+    perc_mp3: [u8],
+    ambience_mp3: [u8],
+    synth_fallbacks: bool,
+) -> WorldAudioState needs { fletch_audio.Audio } {
     let (bass_id, b_err) = load_music_safe(bass_mp3)
     let (flute_id, f_err) = load_music_safe(flute_mp3)
     let (perc_id, p_err) = load_music_safe(perc_mp3)
@@ -756,7 +796,7 @@ pub fn WorldAudioState.load_and_start_world1(
         fletch_audio.play_music(ambience_id)
     }
 
-    let st = make_default_sfx_state(bass_id, flute_id, perc_id, ambience_id, synced, 0.35f32, load_failures)
+    let st = make_sfx_state_ex(bass_id, flute_id, perc_id, ambience_id, synced, 0.35f32, load_failures, synth_fallbacks)
     st.is_multi_stem = !flute_id.is_none() || !perc_id.is_none() || ids.len() != 1u64
     st.apply_bus_volumes()
     st.apply_mix(0.35f64, false)
@@ -767,6 +807,14 @@ pub fn WorldAudioState.load_and_start_world1(
 pub fn WorldAudioState.load_and_start_biome(
     bgm_mp3: [u8],
     ambience_mp3: [u8],
+) -> WorldAudioState needs { fletch_audio.Audio } {
+    WorldAudioState.load_and_start_biome_ex(bgm_mp3, ambience_mp3, true)
+}
+
+pub fn WorldAudioState.load_and_start_biome_ex(
+    bgm_mp3: [u8],
+    ambience_mp3: [u8],
+    synth_fallbacks: bool,
 ) -> WorldAudioState needs { fletch_audio.Audio } {
     let (bass_id, b_err) = load_music_safe(bgm_mp3)
     let (ambience_id, a_err) = load_music_safe(ambience_mp3)
@@ -788,7 +836,7 @@ pub fn WorldAudioState.load_and_start_biome(
         fletch_audio.play_music(ambience_id)
     }
 
-    let st = make_default_sfx_state(bass_id, fletch_audio.MusicId.NONE, fletch_audio.MusicId.NONE, ambience_id, started, 0.5f32, load_failures)
+    let st = make_sfx_state_ex(bass_id, fletch_audio.MusicId.NONE, fletch_audio.MusicId.NONE, ambience_id, started, 0.5f32, load_failures, synth_fallbacks)
     st.is_multi_stem = false
     st.apply_bus_volumes()
     st.apply_mix(0.5f64, false)

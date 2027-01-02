@@ -902,7 +902,7 @@ pub fn run_capture_1_1(
     let fps = if avg_ms > 0.001 { 1000.0 / avg_ms } else { 0.0 }
     let encoders = encoder_count()
 
-    out_line(tag, "[${tag}] CAPTURE_1_1 pngs=${ok1},${ok2},${ok3} cold_start_ms=${cold_start_ms} glb_ms=${glb_ms} ktx2_ms=${ktx2_ms} audio_ms=${audio_ms} setup_ms=${setup_ms} min_ms=${frame_samples[0u64]} p50_ms=${frame_samples[30u64]} p95_ms=${frame_samples[57u64]} max_ms=${frame_samples[59u64]} avg_frame_ms=${avg_ms} render_ms=${render_avg_ms} present_ms=${present_avg_ms} fps=${fps} encoders=${encoders} frame_failed=${frame_failed} bench_failed=${last_failed()} shaders=${shaders_loaded}/11 extra_lights=${extra_lights} models=${bank.models.len()} skinned=${bank.skinned.len()} textures=${bank.textures.len()} m_fail=${bank.model_load_failures} t_fail=${bank.tex_load_failures} audio_synced=${audio.synced_count} audio_fail=${audio.load_failures} last_err='${bank.last_load_error}'")
+    out_line(tag, "[${tag}] CAPTURE_1_1 pngs=${ok1},${ok2},${ok3} cold_start_ms=${cold_start_ms} glb_ms=${glb_ms} ktx2_ms=${ktx2_ms} audio_ms=${audio_ms} setup_ms=${setup_ms} min_ms=${frame_samples[0u64]} p50_ms=${frame_samples[30u64]} p95_ms=${frame_samples[57u64]} max_ms=${frame_samples[59u64]} avg_frame_ms=${avg_ms} render_ms=${render_avg_ms} present_ms=${present_avg_ms} fps=${fps} encoders=${encoders} frame_failed=${frame_failed} bench_failed=${last_failed()} shaders=${shaders_loaded}/10 extra_lights=${extra_lights} models=${bank.models.len()} skinned=${bank.skinned.len()} textures=${bank.textures.len()} m_fail=${bank.model_load_failures} t_fail=${bank.tex_load_failures} audio_synced=${audio.synced_count} audio_fail=${audio.load_failures} last_err='${bank.last_load_error}'")
     audio.unload(); renderer.unload(); bank.unload()
 }
 
@@ -930,10 +930,20 @@ pub fn run_capture_worlds(
     let audio_ok = 0u32
     let audio_fail = 0u32
     let t0 = std.time.Timer.start()
+    let stages_text = load_stages_json_text(tag)
+    let parsed_doc: Option<std.json.Doc> = if stages_text.len() > 0u64 {
+        try { .Some(std.json.Doc.parse(stages_text)?) } catch { std.json.Bad { .. } => .None }
+    } else { .None }
+    let audio = load_audio_for_biome(specs[0u64].2)
     for i in 0..7u64 {
         let sp = specs[i]
-        let stage = load_stage_visual_by_id(tag, sp.0)
-        let audio = load_audio_for_biome(sp.2)
+        let stage = match parsed_doc {
+            .Some(doc) => find_stage_visual_in_doc(doc, sp.0),
+            .None => mango_render.builtin_stage_1_1_visual(),
+        }
+        if i > 0u64 {
+            swap_audio_biome(mut audio, sp.2)
+        }
         audio_ok = audio_ok + audio.synced_count
         audio_fail = audio_fail + audio.load_failures
         let stand_top_px = mango_core.FLOOR_Y
@@ -953,8 +963,9 @@ pub fn run_capture_worlds(
         let cap_t = if sp.0 == "w4_p1" { 4.6f32 } else { 0.9f32 }
         renderer.render_frame(mut bank, sp.3, sp.4, mango_y_px, cap_t, 0.0f32)
         if save_png(tag, "${out_dir}/${sp.1}", snapshot()) { ok_count = ok_count + 1u32 }
-        renderer.unload(); audio.unload()
+        renderer.unload()
     }
+    audio.unload()
     let dt_ms = t0.elapsed_ns().to_f64() / 1000000.0
     out_line(tag, "[${tag}] CAPTURE_WORLDS pngs=${ok_count}/7 total_ms=${dt_ms} frame_failed=${last_failed()} models=${bank.models.len()} textures=${bank.textures.len()} m_fail=${bank.model_load_failures} t_fail=${bank.tex_load_failures} audio_synced=${audio_ok} audio_fail=${audio_fail}")
     bank.unload()

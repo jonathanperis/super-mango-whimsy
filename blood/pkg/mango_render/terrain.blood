@@ -437,26 +437,22 @@ pub fn build_sculpted_cap_styled(
     let verts: Vec<fletch_3d.Vertex3D> = Vec.with_capacity(cols * profile_n)
     let idxs: Vec<u32> = Vec.with_capacity((cols - 1u64) * (profile_n - 1u64) * 6u64)
     let s_f = seed.to_f32()
-
-    for j in 0..profile_n {
-        let t_in = t_inward[j]
-        let out_base = cap_out_meters(style, j)
-        let base_c = cap_ring_rgb(style, j)
-        let col = if apply_tint { mul_rgba(base_c, turf_tint) } else { base_c }
-        for i in 0..cols {
-            let p = ring[i]
-            let is_front_or_side = p.nz > -0.35f32
-            let d_base: f32 = if style == .Turf { 0.145f32 } else if style == .SnowCap { 0.135f32 } else { 0.12f32 }
-            let d_amp: f32 = if style == .Turf { 0.275f32 } else if style == .SnowCap { 0.115f32 } else { 0.245f32 }
+    let d_base: f32 = if style == .Turf { 0.145f32 } else if style == .SnowCap { 0.135f32 } else { 0.12f32 }
+    let d_amp: f32 = if style == .Turf { 0.275f32 } else if style == .SnowCap { 0.115f32 } else { 0.245f32 }
+    let col_drops: Vec<f32> = Vec.with_capacity(cols)
+    for i in 0..cols {
+        let p = ring[i]
+        let is_front_or_side = p.nz > -0.35f32
+        let drop = if is_castle {
+            0.185f32
+        } else {
             let base_scallop = if style == .SnowCap {
                 let wave_s = 0.5f32 + 0.5f32 * std.f32.sin(p.x * 1.45f32 + s_f * 0.5f32)
                 (d_base + d_amp * wave_s) * drop_scale * (if is_front_or_side { 1.0f32 } else { 0.65f32 })
             } else {
                 scallop_drop_at(p.x + p.z * 0.45f32, seed, d_base, d_amp) * drop_scale * (if is_front_or_side { 1.0f32 } else { 0.58f32 })
             }
-            let drop = if is_castle {
-                0.185f32
-            } else if is_basalt {
+            if is_basalt {
                 let s_val = std.f32.sin(p.x * 3.1f32 + s_f)
                 let sgn: f32 = if s_val >= 0.0f32 { 1.0f32 } else { -1.0f32 }
                 let facet = 0.84f32 + 0.30f32 * sgn * std.f32.pow(std.f32.abs(s_val), 0.45f32) + 0.14f32 * std.f32.cos(p.x * 6.8f32 + s_f * 1.3f32)
@@ -468,6 +464,18 @@ pub fn build_sculpted_cap_styled(
             } else {
                 base_scallop
             }
+        }
+        col_drops.push(drop)
+    }
+
+    for j in 0..profile_n {
+        let t_in = t_inward[j]
+        let out_base = cap_out_meters(style, j)
+        let base_c = cap_ring_rgb(style, j)
+        let col = if apply_tint { mul_rgba(base_c, turf_tint) } else { base_c }
+        for i in 0..cols {
+            let p = ring[i]
+            let drop = col_drops[i]
             let pillow_out = if !is_castle && j >= 4u64 && j <= 6u64 {
                 (0.018f32 + 0.028f32 * std.f32.clamp((drop - 0.095f32) / 0.215f32, 0.0f32, 1.0f32))
                     * (if j == 6u64 { 0.65f32 } else { 1.0f32 })
