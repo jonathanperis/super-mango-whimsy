@@ -426,6 +426,7 @@ function webPrunePlugin(): Plugin {
         readdirSync(p: string): string[];
         statSync(p: string): { isDirectory(): boolean; size: number };
         unlinkSync(p: string): void;
+        rmdirSync(p: string): void;
       };
       const path = (await import(/* @vite-ignore */ pathMod)) as {
         resolve(...segs: string[]): string;
@@ -437,6 +438,41 @@ function webPrunePlugin(): Plugin {
       // Remove raw campaign_stages.json (Blood Wasm32 web fetches compressed .json.gz).
       const rawStages = path.join(outRoot, 'data/campaign_stages.json');
       if (fs.existsSync(rawStages)) fs.unlinkSync(rawStages);
+
+      // Remove 13 unreferenced WebP textures (kept in public/textures/ for desktop HD KTX2 baking only).
+      const unusedWebTextures = [
+        'textures/grass_turf_rough.webp',
+        'textures/river_boulders_albedo.webp',
+        'textures/terracotta_clay_albedo.webp',
+        'textures/terracotta_clay_normal.webp',
+        'textures/organic_earth_rough.webp',
+        'textures/felt_wool_normal.webp',
+        'textures/terracotta_clay_rough.webp',
+        'textures/canopy_leaf_rough.webp',
+        'textures/whimsy_cap_rough.webp',
+        'textures/glacier_snow_rough.webp',
+        'textures/basalt_cap_rough.webp',
+        'textures/castle_brick_rough.webp',
+        'textures/cloud_turf_rough.webp',
+      ];
+      for (const rel of unusedWebTextures) {
+        const p = path.join(outRoot, rel);
+        if (fs.existsSync(p)) fs.unlinkSync(p);
+      }
+
+      // When gzipped binary model packs exist, prune redundant raw .glb files from dist/models/.
+      const w1Pack = path.join(outRoot, 'models/w1_models.pack.gz');
+      const extraPack = path.join(outRoot, 'models/extra_models.pack.gz');
+      if (fs.existsSync(w1Pack) && fs.existsSync(extraPack)) {
+        for (const sub of ['models/world', 'models/characters']) {
+          const dir = path.join(outRoot, sub);
+          if (!fs.existsSync(dir)) continue;
+          for (const name of fs.readdirSync(dir)) {
+            if (name.endsWith('.glb')) fs.unlinkSync(path.join(dir, name));
+          }
+          if (fs.readdirSync(dir).length === 0) fs.rmdirSync(dir);
+        }
+      }
 
       let totalBytes = 0;
       let fileCount = 0;
@@ -515,9 +551,10 @@ export default defineConfig(async ({ mode }) => {
               return 'engine-themes';
             }
             if (
-              id.includes('/src/core/') ||
-              id.includes('/src/level/') ||
-              id.includes('/src/platform/') ||
+              (id.includes('/src/core/') && !id.includes('/src/core/swPolicy.')) ||
+              id.includes('/src/level/coordinates.') ||
+              id.includes('/src/level/clearConditions.') ||
+              id.includes('/src/level/worldMeta.') ||
               id.includes('/src/web-blood/gpuProfiler.') ||
               id.includes('/src/ui/themeColorSync.')
             ) {

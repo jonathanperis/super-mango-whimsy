@@ -487,6 +487,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   if (!navigator.gpu) return null;
   let curW = Math.max(1, Math.min(8192, Math.round(width || 1)));
   let curH = Math.max(1, Math.min(8192, Math.round(height || 1)));
+  const wgslPromise = loadWgsl();
   const adapter = await navigator.gpu.requestAdapter();
   if (!adapter || (!opts?.allowSoftwareAdapter && isSoftwareWebGpuAdapter(adapter))) return null;
   const reqFeatures = [];
@@ -496,7 +497,7 @@ async function createM15WebGpuBackend(canvas, width, height, opts = {}) {
   if (hasAstc) reqFeatures.push("texture-compression-astc");
   const [device, wgsl] = await Promise.all([
     adapter.requestDevice(reqFeatures.length ? { requiredFeatures: reqFeatures } : undefined),
-    loadWgsl(),
+    wgslPromise,
   ]);
   let lost = false;
   let disposed = false;

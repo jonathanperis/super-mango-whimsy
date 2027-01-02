@@ -62,8 +62,8 @@
     />
 
     <!-- Icons & PWA Manifest -->
-    <link rel="icon" type="image/png" sizes="192x192" href="./ui/icon_192.png" />
     <link rel="icon" type="image/svg+xml" href="./ui/icon_mango.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./ui/icon_192.png" />
     <link rel="apple-touch-icon" sizes="192x192" href="./ui/icon_192.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
 
@@ -99,6 +99,9 @@
     </script>
 
     <link rel="preload" href="./fonts/fredoka-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./wasm/mango_web.wasm.gz" as="fetch" crossorigin />
+    <link rel="preload" href="./data/campaign_stages.json.gz" as="fetch" crossorigin />
+    <link rel="preload" href="./models/w1_models.pack.gz" as="fetch" crossorigin />
     <link rel="stylesheet" href="/src/ui/style.css" />
   </head>
   <body>

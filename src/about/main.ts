@@ -5,7 +5,7 @@
  */
 import { Diorama } from './diorama';
 import { DEFAULT_MOOD_ID, getMood } from './moods';
-import { shouldRegisterServiceWorker } from '../platform/bridge';
+import { shouldRegisterServiceWorkerWeb as shouldRegisterServiceWorker } from '../core/swPolicy';
 
 declare global {
   interface Window {

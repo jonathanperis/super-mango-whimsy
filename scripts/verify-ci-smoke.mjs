@@ -149,6 +149,7 @@ const NON_W1_BIOME_KEYS = [
   'glacier_snow_', 'glacier_cliff_', 'whimsy_cap_', 'whimsy_cliff_',
   'axe_trap.glb', 'circular_saw.glb', 'spike_block.glb', 'flame.glb',
   'bird.glb', 'faster_bird.glb', 'jumping_spider.glb', 'faster_fish.glb',
+  'extra_models.pack.gz',
   'bgm_canopy_', 'bgm_volcanic_', 'bgm_cloudspire_', 'bgm_obsidian_', 'bgm_frostbite_', 'bgm_whimsy_',
 ];
 
