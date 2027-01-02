@@ -332,10 +332,15 @@ export class HudUI {
   private _pSwitchBadge!: HTMLSpanElement;
   private _pSwitchLabelEl!: HTMLSpanElement;
   private _pSwitchFillEl!: HTMLSpanElement;
-  private _lastTriggerKey = '';
+  private _triggerInit = false;
+  private _lastTriggerKeys = -1;
+  private _lastTriggerTotalKeys = -1;
+  private _lastTriggerPRem = -1;
+  private _lastTriggerLabel = '';
+  private _lastTriggerMet = false;
   private _progressTrackEl!: HTMLDivElement;
   private _progressFillEl!: HTMLDivElement;
-  private _progressPipEl!: HTMLSpanElement;
+  private _progressPipTrackEl!: HTMLDivElement;
   private _progressCpEl!: HTMLSpanElement;
   private _extraProgressCpEls: Array<{ el: HTMLSpanElement; normX: number }> = [];
   private _progressWhimsyEl!: HTMLSpanElement;
@@ -843,9 +848,13 @@ export class HudUI {
     goalMark.setAttribute('aria-hidden', 'true');
     this._progressGoalEl = goalMark;
 
+    const progressPipTrack = document.createElement('div');
+    progressPipTrack.className = 'hud-progress-pip-track';
+    progressPipTrack.style.transform = 'translate3d(3%,0,0)';
+    this._progressPipTrackEl = progressPipTrack;
+
     const progressPip = document.createElement('span');
     progressPip.className = 'hud-progress-pip';
-    progressPip.style.left = '3%';
     progressPip.setAttribute('aria-hidden', 'true');
     const pipImg = document.createElement('img');
     pipImg.className = 'hud-progress-pip-img';
@@ -853,13 +862,13 @@ export class HudUI {
     pipImg.alt = '';
     pipImg.draggable = false;
     progressPip.appendChild(pipImg);
-    this._progressPipEl = progressPip;
+    progressPipTrack.appendChild(progressPip);
 
     progressTrack.appendChild(progressFill);
     progressTrack.appendChild(cpMark);
     progressTrack.appendChild(whimsyMark);
     progressTrack.appendChild(goalMark);
-    progressTrack.appendChild(progressPip);
+    progressTrack.appendChild(progressPipTrack);
     progressRibbon.appendChild(progressTrack);
 
     wonderStrip.appendChild(wonderRow);
@@ -2979,7 +2988,7 @@ export class HudUI {
         mark.style.left = `${(cps[i] * 100).toFixed(1)}%`;
         mark.appendChild(createSvgIcon('ico-flag', 'hud-svg-ico'));
         mark.setAttribute('aria-hidden', 'true');
-        this._progressTrackEl.insertBefore(mark, this._progressPipEl);
+        this._progressTrackEl.insertBefore(mark, this._progressPipTrackEl);
         this._extraProgressCpEls.push({ el: mark, normX: cps[i] });
       }
     }
@@ -3007,8 +3016,8 @@ export class HudUI {
     if (this._lastProgressX < 0 || Math.abs(clamped - this._lastProgressX) >= 0.004) {
       this._lastProgressX = clamped;
       const pct = `${(clamped * 100).toFixed(1)}%`;
-      this._progressFillEl.style.width = pct;
-      this._progressPipEl.style.left = pct;
+      this._progressFillEl.style.transform = `translateY(-50%) scaleX(${clamped.toFixed(4)})`;
+      this._progressPipTrackEl.style.transform = `translate3d(${pct},0,0)`;
       for (let i = 0; i < this._extraProgressCpEls.length; i++) {
         const cp = this._extraProgressCpEls[i];
         if (clamped >= cp.normX) cp.el.classList.add('reached');
@@ -3298,9 +3307,24 @@ export class HudUI {
     clearConditionMet?: boolean;
   }): void {
     const pRem = opts.pSwitchRemainingSec > 0 ? Math.round(opts.pSwitchRemainingSec * 10) / 10 : 0;
-    const key = `${opts.keysCollected}/${opts.totalKeys}|${pRem}|${opts.clearConditionLabel ?? ''}|${opts.clearConditionMet ? 1 : 0}`;
-    if (key === this._lastTriggerKey) return;
-    this._lastTriggerKey = key;
+    const lbl = opts.clearConditionLabel ?? '';
+    const met = Boolean(opts.clearConditionMet);
+    if (
+      this._triggerInit &&
+      opts.keysCollected === this._lastTriggerKeys &&
+      opts.totalKeys === this._lastTriggerTotalKeys &&
+      pRem === this._lastTriggerPRem &&
+      lbl === this._lastTriggerLabel &&
+      met === this._lastTriggerMet
+    ) {
+      return;
+    }
+    this._triggerInit = true;
+    this._lastTriggerKeys = opts.keysCollected;
+    this._lastTriggerTotalKeys = opts.totalKeys;
+    this._lastTriggerPRem = pRem;
+    this._lastTriggerLabel = lbl;
+    this._lastTriggerMet = met;
 
     const showKeys = opts.totalKeys > 0;
     this._keyBadge.classList.toggle('hidden', !showKeys);
@@ -3309,11 +3333,10 @@ export class HudUI {
       this._keyBadge.classList.toggle('is-met', opts.keysCollected >= opts.totalKeys);
     }
 
-    const lbl = opts.clearConditionLabel ?? '';
     this._clearCondBadge.classList.toggle('hidden', !lbl);
     if (lbl) {
       this._clearCondBadge.textContent = lbl;
-      this._clearCondBadge.classList.toggle('is-met', Boolean(opts.clearConditionMet));
+      this._clearCondBadge.classList.toggle('is-met', met);
     }
 
     const showP = pRem > 0;
@@ -3669,8 +3692,8 @@ export class HudUI {
     this._lastProgressCp = false;
     this._lastProgressWhimsy = false;
     this._lastProgressGoal = false;
-    this._progressFillEl.style.width = '3%';
-    this._progressPipEl.style.left = '3%';
+    this._progressFillEl.style.transform = 'translateY(-50%) scaleX(0.03)';
+    this._progressPipTrackEl.style.transform = 'translate3d(3%,0,0)';
     this._progressCpEl.classList.remove('reached');
     for (const extra of this._extraProgressCpEls) {
       extra.el.classList.remove('reached');
@@ -3681,7 +3704,12 @@ export class HudUI {
     this._clearCondBadge.classList.remove('is-met');
     this._pSwitchBadge.classList.add('hidden');
     this._pSwitchBadge.classList.remove('is-urgent');
-    this._lastTriggerKey = '';
+    this._triggerInit = false;
+    this._lastTriggerKeys = -1;
+    this._lastTriggerTotalKeys = -1;
+    this._lastTriggerPRem = -1;
+    this._lastTriggerLabel = '';
+    this._lastTriggerMet = false;
     this._progressWhimsyEl.classList.remove('reached');
     this._progressGoalEl.classList.remove('reached');
     for (const slot of this._wonderCoinSlots) {

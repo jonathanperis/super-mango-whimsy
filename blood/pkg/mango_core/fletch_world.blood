@@ -595,6 +595,15 @@ pub struct MangoFletchWorld {
     pub enemy_inits: Vec<FwEnemyInit> = []
     pub sensor_inits: Vec<math.Vec3> = []
     pub flame_inits: Vec<f32> = []
+    pub parented_sensor_idxs: Vec<u64> = []
+    pub parented_enemy_idxs: Vec<u64> = []
+    pub tracked_sensor_idxs: Vec<u64> = []
+    pub bouncepad_sensor_idxs: Vec<u64> = []
+    pub wonder_bud_sensor_idxs: Vec<u64> = []
+    pub water_gap_sensor_idxs: Vec<u64> = []
+    pub teeter_cache_valid: bool = false
+    pub teeter_cache_x: f32 = -9999.0f32
+    pub teeter_cache_y: f32 = -9999.0f32
     scratch_mp_vis: Vec<bool> = []
     scratch_mp_deltas: Vec<(u64, f32, f32)> = []
     scratch_bp_spans: Vec<(f32, f32)> = []

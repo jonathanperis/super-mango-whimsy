@@ -382,7 +382,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                     w.moving_plats.push(FwMovingPlat {
                         collider: cid,
                         base_pos: bpos,
-                        cur_pos: bpos,
+                        cur_pos: spawn_bpos,
                         half_ext: he,
                         amp_x: if plat_kind == FW_PLAT_SINE && mode == "RAIL" { 1.8f32 } else { 0.0f32 },
                         amp_y: if plat_kind == FW_PLAT_SINE && mode == "RAIL" { 0.4f32 } else { 0.0f32 },
@@ -401,7 +401,7 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
                         init_y_px: py,
                         wave_amp_px: 5.0f32,
                         wave_phase: toff,
-                        prev_pos: bpos,
+                        prev_pos: spawn_bpos,
                         channel: f_ch,
                         uid_hash: fp_uid,
                     })
@@ -1129,15 +1129,33 @@ pub fn MangoFletchWorld.from_doc_node(lvl: view std.json.DocNode) -> MangoFletch
         }
     }
 
-    // Snapshot initial stage state once so reset_stage() restores in-place with zero JSON/BVH rebuilds.
+    // Snapshot initial stage state once so reset_stage() restores in-place with zero JSON/BVH rebuilds,
+    // and pre-index tiny sensor/enemy side lists so step() avoids 5 full O(N) sensor scans per substep.
     w.start_pos = w.respawn_pos
     w.sensor_inits = Vec.with_capacity(w.sensors.len())
+    w.parented_sensor_idxs = []
+    w.tracked_sensor_idxs = []
+    w.bouncepad_sensor_idxs = []
+    w.wonder_bud_sensor_idxs = []
+    w.water_gap_sensor_idxs = []
     for si in 0..w.sensors.len() {
-        w.sensor_inits.push(w.sensors[si].pos)
+        let s = w.sensors[si]
+        w.sensor_inits.push(s.pos)
+        if s.parent_uid_hash != 0u64 { w.parented_sensor_idxs.push(si) }
+        if s.track_index >= 0i32 { w.tracked_sensor_idxs.push(si) }
+        if s.kind == FW_SENSOR_BOUNCE_SMALL || s.kind == FW_SENSOR_BOUNCE_MEDIUM || s.kind == FW_SENSOR_BOUNCE_HIGH {
+            w.bouncepad_sensor_idxs.push(si)
+        } else if s.kind == FW_SENSOR_WONDER_BUD {
+            w.wonder_bud_sensor_idxs.push(si)
+        } else if s.kind == FW_SENSOR_WATER_GAP {
+            w.water_gap_sensor_idxs.push(si)
+        }
     }
     w.enemy_inits = Vec.with_capacity(w.enemies.len())
+    w.parented_enemy_idxs = []
     for ei in 0..w.enemies.len() {
         let en = w.enemies[ei]
+        if en.parent_uid_hash != 0u64 { w.parented_enemy_idxs.push(ei) }
         let ex = match w.pw.position(en.body) { .Some(ep) => ep.x, .None => en.x0 }
         w.enemy_inits.push(FwEnemyInit {
             x: ex,

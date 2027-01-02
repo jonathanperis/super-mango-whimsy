@@ -108,7 +108,6 @@ export function attachWebInputListeners(canvas, state = null, options = {}) {
     }
   };
   const onMouseDown = (ev) => {
-    rectDirty = true;
     if (typeof ev?.buttons === "number" && Number.isFinite(ev.buttons)) {
       inp.mouseButtons = ev.buttons & 31;
     } else if (Number.isInteger(ev?.button) && ev.button >= 0 && ev.button < 5) {
@@ -165,6 +164,7 @@ export function attachWebInputListeners(canvas, state = null, options = {}) {
   const onTouchEnd = (ev) => { updateTouches(ev, false, false); };
   const onTouchCancel = (ev) => { updateTouches(ev, false, false); };
   win?.addEventListener?.("resize", markRectDirty);
+  win?.addEventListener?.("orientationchange", markRectDirty);
   win?.addEventListener?.("scroll", markRectDirty, { passive: true });
   win?.addEventListener?.("keydown", onKeyDown);
   win?.addEventListener?.("keyup", onKeyUp);
@@ -179,18 +179,19 @@ export function attachWebInputListeners(canvas, state = null, options = {}) {
   };
   bindC(curCanvas, true);
   let pktBuf = null, pktU32 = null, pktI32 = null, pktF32 = null;
+  const padScratch = [null, null, null, null];
   return {
     state: inp,
     pollGamepads() {
-      const out = [null, null, null, null];
+      padScratch[0] = null; padScratch[1] = null; padScratch[2] = null; padScratch[3] = null;
       if (typeof globalThis.navigator?.getGamepads === "function") {
         const pads = globalThis.navigator.getGamepads() || [];
         for (let i = 0; i < 4; i++) {
-          out[i] = pads[i] && pads[i].connected !== false ? pads[i] : null;
+          padScratch[i] = pads[i] && pads[i].connected !== false ? pads[i] : null;
         }
       }
-      inp.gamepads = out;
-      return out;
+      inp.gamepads = padScratch;
+      return padScratch;
     },
     writePacketEx(memory, ptr, flags = 0, backingScale = 1, skipGamepads = false) {
       if (memory.buffer !== pktBuf) {
@@ -288,6 +289,7 @@ export function attachWebInputListeners(canvas, state = null, options = {}) {
     },
     dispose() {
       win?.removeEventListener?.("resize", markRectDirty);
+      win?.removeEventListener?.("orientationchange", markRectDirty);
       win?.removeEventListener?.("scroll", markRectDirty);
       win?.removeEventListener?.("keydown", onKeyDown);
       win?.removeEventListener?.("keyup", onKeyUp);

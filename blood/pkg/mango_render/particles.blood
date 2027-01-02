@@ -1758,7 +1758,8 @@ pub fn ParticleSystem3D.step_and_collect(
         let dt_use = if is_b { ps.bfly_drift_time } else { ps.drift_time }
         let wx = compute_ambient_wrapped_x(m.seed_x, m.speed_x, dt_use, cam_focus_x, AMBIENT_WRAP_HALF)
         let off_x = std.f32.abs(wx - cam_focus_x)
-        let edge_fade = std.f32.clamp((AMBIENT_WRAP_HALF - off_x) / 2.2f32, 0.0f32, 1.0f32)
+        if off_x > 10.6f32 { continue }
+        let edge_fade = std.f32.clamp((10.6f32 - off_x) / 1.8f32, 0.0f32, 1.0f32)
         if edge_fade <= 0.02f32 { continue }
         let base_y = if std.f32.abs(m.speed_y) > 0.001f32 {
             0.45f32 + pos_mod((m.seed_y - 0.45f32) + m.speed_y * ps.drift_time, 4.4f32)
@@ -1783,7 +1784,9 @@ pub fn ParticleSystem3D.step_and_collect(
         for wi in 0..ps.whimsy_sparkles.len() {
             let ws = ps.whimsy_sparkles[wi]
             let wx_s = compute_ambient_wrapped_x(ws.seed_x, ws.speed_x, ps.sim_time, cam_focus_x, 11.5f32)
-            let edge_w = std.f32.clamp((11.5f32 - std.f32.abs(wx_s - cam_focus_x)) / 2.0f32, 0.0f32, 1.0f32)
+            let off_s = std.f32.abs(wx_s - cam_focus_x)
+            if off_s > 10.2f32 { continue }
+            let edge_w = std.f32.clamp((10.2f32 - off_s) / 1.6f32, 0.0f32, 1.0f32)
             if edge_w <= 0.02f32 { continue }
             let wy_s = 0.60f32 + pos_mod(ws.seed_y_off + ws.speed_y * ps.sim_time, 5.4f32)
             let tw_raw = 0.5f32 + 0.5f32 * std.f32.sin(ps.sim_time * ws.tw_freq + ws.phase)

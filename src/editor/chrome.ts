@@ -23,7 +23,7 @@ import {
   RADIAL_WHEEL_ITEMS,
   resolveRadialWheelIndex,
   type ControllerGlyphSet,
-} from './gamepadStudio';
+} from './gamepadRadialMeta';
 import type { EndlessRunSnapshot } from './endlessWorkshop';
 import {
   renderEndlessBanner,

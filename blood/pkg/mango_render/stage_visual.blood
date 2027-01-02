@@ -290,22 +290,44 @@ priv fn parse_platform_material_code(s: str) -> u8 {
     else { 0u8 }
 }
 
+priv fn doc_uid_hash(node: view std.json.DocNode, key: str) -> u64 {
+    match node.get(key) {
+        .Some(v) => match v.as_str() {
+            .Some(s) => if s.len() > 0u64 { mango_core.fw_uid_hash(s) } else { 0u64 },
+            .None => 0u64,
+        },
+        .None => 0u64,
+    }
+}
+
+priv fn doc_has_nonempty_str(node: view std.json.DocNode, key: str) -> bool {
+    match node.get(key) {
+        .Some(v) => match v.as_str() {
+            .Some(s) => s.len() > 0u64,
+            .None => false,
+        },
+        .None => false,
+    }
+}
+
 priv fn parse_pos_list(root: view std.json.DocNode, key: str, default_y: f32) -> Vec<StagePos2D> {
-    let out: Vec<StagePos2D> = []
     if root.get(key) is .Some(arr) {
-        for i in 0..arr.len() {
+        let n = arr.len()
+        let out: Vec<StagePos2D> = Vec.with_capacity(n)
+        for i in 0..n {
             if arr.at(i) is .Some(item) {
                 out.push(StagePos2D {
                     x_px: doc_f32(item, "x", 0.0f32),
                     y_px: doc_f32(item, "y", default_y),
-                    uid_hash: mango_core.fw_uid_hash(doc_str(item, "uid", "")),
-                    parent_uid_hash: mango_core.fw_uid_hash(doc_str(item, "parentUid", "")),
-                    has_track: doc_str(item, "trackId", "").len() > 0u64,
+                    uid_hash: doc_uid_hash(item, "uid"),
+                    parent_uid_hash: doc_uid_hash(item, "parentUid"),
+                    has_track: doc_has_nonempty_str(item, "trackId"),
                 })
             }
         }
+        return out
     }
-    out
+    []
 }
 
 pub fn stage_visual_from_doc_node(root: std.json.DocNode) -> StageVisualData {

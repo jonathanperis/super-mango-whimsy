@@ -163,22 +163,30 @@ interface TrajectorySimOptions {
   airFriction?: number;
 }
 
-export function computeJumpTrajectory(
-  startX: number,
+const TRAJECTORY_CACHE_LIMIT = 256;
+const canonicalTrajectoryCache = new Map<string, TrajectoryResult>();
+
+function computeCanonicalJumpTrajectory(
   startY: number,
   vx: number,
   initVy: number,
   floorStopY: number,
-  opts?: TrajectorySimOptions,
+  rollCarryMinSpeed?: number,
+  airFriction?: number,
 ): TrajectoryResult {
+  const key = `${startY}|${vx}|${initVy}|${floorStopY}|${rollCarryMinSpeed ?? ''}|${airFriction ?? ''}`;
+  const cached = canonicalTrajectoryCache.get(key);
+  if (cached) return cached;
+
   const dt = 1 / 60;
-  let x = startX;
+  let x = 0;
   let y = startY;
   let curVx = vx;
   let vy = initVy;
   let minY = startY;
-  let apex: Point2D = { x: startX, y: startY };
+  let apex: Point2D = { x: 0, y: startY };
   const points: Point2D[] = [{ x, y }];
+  let result: TrajectoryResult | null = null;
 
   for (let step = 0; step < 140; step++) {
     let effG = GRAVITY;
@@ -189,10 +197,10 @@ export function computeJumpTrajectory(
     }
     vy = Math.min(MAX_FALL_SPEED, vy + effG * dt);
 
-    if (opts?.rollCarryMinSpeed !== undefined && opts.airFriction !== undefined) {
+    if (rollCarryMinSpeed !== undefined && airFriction !== undefined) {
       const sign = Math.sign(curVx);
-      const drag = opts.airFriction * 0.22 * dt;
-      curVx = sign * Math.max(opts.rollCarryMinSpeed, Math.abs(curVx) - drag);
+      const drag = airFriction * 0.22 * dt;
+      curVx = sign * Math.max(rollCarryMinSpeed, Math.abs(curVx) - drag);
     }
 
     const prevX = x;
@@ -209,26 +217,67 @@ export function computeJumpTrajectory(
       const frac = clampVal((floorStopY - prevY) / Math.max(1e-6, y - prevY), 0, 1);
       const landPt: Point2D = { x: prevX + (x - prevX) * frac, y: floorStopY };
       points.push(landPt);
-      return {
+      result = {
         points,
         apex,
         landing: landPt,
         maxRisePx: Math.max(0, Math.round(startY - minY)),
-        reachPx: Math.round(Math.abs(landPt.x - startX)),
+        reachPx: Math.round(Math.abs(landPt.x)),
       };
+      break;
     }
 
     points.push({ x, y });
     if (y > GAME_H + 24) break;
   }
 
-  const last = points[points.length - 1];
+  if (!result) {
+    const last = points[points.length - 1];
+    result = {
+      points,
+      apex,
+      landing: last,
+      maxRisePx: Math.max(0, Math.round(startY - minY)),
+      reachPx: Math.round(Math.abs(last.x)),
+    };
+  }
+
+  if (canonicalTrajectoryCache.size >= TRAJECTORY_CACHE_LIMIT) {
+    const oldest = canonicalTrajectoryCache.keys().next().value;
+    if (oldest !== undefined) canonicalTrajectoryCache.delete(oldest);
+  }
+  canonicalTrajectoryCache.set(key, result);
+  return result;
+}
+
+export function computeJumpTrajectory(
+  startX: number,
+  startY: number,
+  vx: number,
+  initVy: number,
+  floorStopY: number,
+  opts?: TrajectorySimOptions,
+): TrajectoryResult {
+  const base = computeCanonicalJumpTrajectory(
+    startY,
+    vx,
+    initVy,
+    floorStopY,
+    opts?.rollCarryMinSpeed,
+    opts?.airFriction,
+  );
+  if (startX === 0) return base;
+  const pts = new Array<Point2D>(base.points.length);
+  for (let i = 0; i < base.points.length; i += 1) {
+    const p = base.points[i];
+    pts[i] = { x: p.x + startX, y: p.y };
+  }
   return {
-    points,
-    apex,
-    landing: last,
-    maxRisePx: Math.max(0, Math.round(startY - minY)),
-    reachPx: Math.round(Math.abs(last.x - startX)),
+    points: pts,
+    apex: { x: base.apex.x + startX, y: base.apex.y },
+    landing: { x: base.landing.x + startX, y: base.landing.y },
+    maxRisePx: base.maxRisePx,
+    reachPx: base.reachPx,
   };
 }
 

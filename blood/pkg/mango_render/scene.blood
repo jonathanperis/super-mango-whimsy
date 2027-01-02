@@ -137,6 +137,13 @@ pub struct DioramaRenderer {
     pub last_patched_bank_rev: u64 = 0u64
     pub handles: ResolvedAssetHandles = ResolvedAssetHandles.empty()
     pub scratch: RenderScratch = RenderScratch.new()
+    pub cached_lighting_valid: bool
+    pub cached_lighting_hdr: bool
+    pub cached_base_rig: fletch_3d.LightRig
+    pub cached_base_sky_ibl: fletch_3d.Skybox3D
+    pub cached_base_fog: fletch_3d.Fog3D
+    pub cached_base_fog_col: fletch_core.Rgba
+    pub cached_base_clear_col: fletch_core.Rgba
 }
 
 pub struct RenderScratch {
@@ -386,6 +393,15 @@ priv fn step_bridge_sag_physics(mut r: DioramaRenderer, mx: f32, my: f32, ground
             rider = std.num.clamp(raw_k, 0i32, cnt - 1i32)
         }
         let base_off = bi * 16u64
+        if rider < 0i32 && r.bridge_last_rider[bi] < 0i32 {
+            let any_active = for k in 0..cnt {
+                let ki = base_off + k.to_u64()
+                if r.bridge_dip[ki] != 0.0f32 || r.bridge_vel[ki] != 0.0f32 {
+                    break true
+                }
+            } else { false }
+            if !any_active { continue }
+        }
         if rider >= 0i32 && r.bridge_last_rider[bi] != rider {
             let r_idx = base_off + rider.to_u64()
             let imp = if r.bridge_last_rider[bi] < 0i32 { -1.45f32 } else { -0.82f32 }
@@ -1096,6 +1112,13 @@ pub fn DioramaRenderer.create_ex(config: RenderPipelineConfig, move stage: Stage
         bridge_dip,
         bridge_vel,
         bridge_last_rider,
+        cached_lighting_valid: false,
+        cached_lighting_hdr: false,
+        cached_base_rig: make_light_rig(palette, config.enable_hdr_postfx, 0.0f32),
+        cached_base_sky_ibl: make_skybox_ibl(palette, config.enable_hdr_postfx),
+        cached_base_fog: fletch_3d.Fog3D.linear(fletch_core.BLACK, 24.0f32, 72.0f32),
+        cached_base_fog_col: fletch_core.BLACK,
+        cached_base_clear_col: fletch_core.BLACK,
     }
 }
 
@@ -1361,8 +1384,9 @@ priv fn render_frame_core(
         }
         let bd = r.stage.wonder_buds[bdi]
         let bdx = mango_core.wx((bd.x_px + 11.0f32).to_f64()).to_f32()
+        if !use_live || bdx < cam_x - 16.0f32 || bdx > cam_x + 16.0f32 { continue }
         let bdy = mango_core.wy(bd.y_px.to_f64()).to_f32()
-        let bloomed_now = use_live && !fw_sensor_visible(fw, mango_core.FW_SENSOR_WONDER_BUD, bdx, bdy)
+        let bloomed_now = !fw_sensor_visible(fw, mango_core.FW_SENSOR_WONDER_BUD, bdx, bdy)
         if bloomed_now && !r.bud_prev_bloomed[bdi] {
             r.bud_pop_timers[bdi] = 0.42f32
         }
@@ -1576,16 +1600,40 @@ priv fn render_frame_core(
         }
     }
     r.particles.step_and_collect(step_fx, cam.position, cam.target, cam_x, wm)
-    let rig = make_light_rig(r.palette, use_hdr, wm)
+    if !r.cached_lighting_valid || r.cached_lighting_hdr != use_hdr {
+        r.cached_base_rig = make_light_rig(r.palette, use_hdr, 0.0f32)
+        r.cached_base_sky_ibl = make_skybox_ibl(r.palette, use_hdr)
+        let b_fog_col = if use_hdr { rgba_srgb_to_linear_rgba(r.palette.fog_color) } else { r.palette.fog_color }
+        r.cached_base_fog_col = b_fog_col
+        r.cached_base_fog = if r.stage.biome == .CanopyGlade {
+            fletch_3d.Fog3D.height_mist(b_fog_col, 22.0f32, 68.0f32, -2.2f32, 0.55f32, 0.24f32)
+        } else if r.stage.biome == .SunpetalMeadow || r.stage.biome == .CloudspireSkyway || r.stage.biome == .FrostbiteGlacier {
+            fletch_3d.Fog3D.linear(b_fog_col, 24.0f32, 72.0f32)
+        } else if r.stage.biome == .ObsidianKeep {
+            fletch_3d.Fog3D.linear(b_fog_col, 18.0f32, 62.0f32)
+        } else if r.stage.biome == .StarlightWhimsy {
+            fletch_3d.Fog3D.linear(b_fog_col, 34.0f32, 96.0f32)
+        } else {
+            fletch_3d.Fog3D.linear(b_fog_col, 28.0f32, 82.0f32)
+        }
+        r.cached_base_clear_col = if use_hdr { rgba_srgb_to_linear_rgba(r.palette.bg_clear) } else { r.palette.bg_clear }
+        r.cached_lighting_hdr = use_hdr
+        r.cached_lighting_valid = true
+    }
     let sky_visual = make_skybox_visual(r.palette, use_hdr, time_sec)
-    let sky_ibl = make_skybox_ibl(r.palette, use_hdr)
-    let fog_srgb = lerp_rgba_s(r.palette.fog_color, fletch_core.Rgba.rgb(12u8, 18u8, 48u8), wm)
-    let fog_col = if use_hdr { rgba_srgb_to_linear_rgba(fog_srgb) } else { fog_srgb }
-    let fog = if r.stage.biome == .CanopyGlade {
+    let sky_ibl = r.cached_base_sky_ibl
+    let rig = if wm <= 0.001f32 { r.cached_base_rig } else { make_light_rig(r.palette, use_hdr, wm) }
+    let fog_col = if wm <= 0.001f32 {
+        r.cached_base_fog_col
+    } else {
+        let fog_srgb = lerp_rgba_s(r.palette.fog_color, fletch_core.Rgba.rgb(12u8, 18u8, 48u8), wm)
+        if use_hdr { rgba_srgb_to_linear_rgba(fog_srgb) } else { fog_srgb }
+    }
+    let fog = if wm <= 0.001f32 {
+        r.cached_base_fog
+    } else if r.stage.biome == .CanopyGlade {
         fletch_3d.Fog3D.height_mist(fog_col, 22.0f32, 68.0f32, -2.2f32, 0.55f32, 0.24f32)
-    } else if r.stage.biome == .SunpetalMeadow {
-        fletch_3d.Fog3D.linear(fog_col, 24.0f32, 72.0f32)
-    } else if r.stage.biome == .CloudspireSkyway || r.stage.biome == .FrostbiteGlacier {
+    } else if r.stage.biome == .SunpetalMeadow || r.stage.biome == .CloudspireSkyway || r.stage.biome == .FrostbiteGlacier {
         fletch_3d.Fog3D.linear(fog_col, 24.0f32, 72.0f32)
     } else if r.stage.biome == .ObsidianKeep {
         fletch_3d.Fog3D.linear(fog_col, 18.0f32, 62.0f32)
@@ -1594,8 +1642,12 @@ priv fn render_frame_core(
     } else {
         fletch_3d.Fog3D.linear(fog_col, 28.0f32, 82.0f32)
     }
-    let clear_srgb = lerp_rgba_s(r.palette.bg_clear, fletch_core.Rgba.rgb(14u8, 16u8, 48u8), wm)
-    let clear_col = if use_hdr { rgba_srgb_to_linear_rgba(clear_srgb) } else { clear_srgb }
+    let clear_col = if wm <= 0.001f32 {
+        r.cached_base_clear_col
+    } else {
+        let clear_srgb = lerp_rgba_s(r.palette.bg_clear, fletch_core.Rgba.rgb(14u8, 16u8, 48u8), wm)
+        if use_hdr { rgba_srgb_to_linear_rgba(clear_srgb) } else { clear_srgb }
+    }
     let full_dst = fletch_core.RectF.new(0.0f32, 0.0f32, r.config.width.to_f32(), r.config.height.to_f32())
 
     // Begin/clear default framebuffer ONCE before any offscreen pass so Step 8 never stalls mid-frame
@@ -1843,7 +1895,7 @@ priv fn render_frame_core(
                             let fall_off = if !pl_active { pl_fall_y * (0.85f32 + (k % 3u32).to_f32() * 0.16f32) } else { 0.0f32 }
                             let rot_z = if !pl_active { pl_fall_y * (1.2f32 + (k % 3u32).to_f32() * 0.35f32) } else if pl_trig { wave_pitch + std.f32.sin(time_sec * 38.0f32 + k.to_f32()) * 0.08f32 } else { wave_pitch }
                             let py = base_y + sag + dip_k + jitter_y + fall_off
-                            let q_p = math.Quat.from_axis_angle(math.Vec3.Z, rot_z)
+                            let q_p = math.Quat.from_rotation_z(rot_z)
                             let m = math.Mat4.from_scale_rotation_translation(math.Vec3.new(0.94f32, 1.0f32, 1.0f32), q_p, math.Vec3.new(px, py, PILLAR_TOP_Z))
                             r.scratch.insts_a.push(fletch_3d.Instance3D.from_transform(m, fletch_core.WHITE))
                         }
@@ -2097,6 +2149,7 @@ pub fn DioramaRenderer.reload_stage(mut r: DioramaRenderer, move stage: StageVis
     }
     let same_spider_biome = r.stage.biome == stage.biome
     r.palette = palette
+    r.cached_lighting_valid = false
     r.terrain = terrain
     r.kit = kit
     r.light_mgr = light_mgr
@@ -2164,6 +2217,7 @@ pub fn DioramaRenderer.apply_live_lighting(mut r: DioramaRenderer, lighting: man
         r.env_map_tex = build_biome_env_map(palette, r.config.enable_hdr_postfx, r.config.enable_hdr_postfx)
     }
     r.palette = palette
+    r.cached_lighting_valid = false
 }
 
 /// Draws `CollisionWorld3D.debug_draw` wireframe bounds for solid/sensor/water volumes (Studio & dev QA overlay).

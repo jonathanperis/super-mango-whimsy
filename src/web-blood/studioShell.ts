@@ -34,13 +34,12 @@ import {
   deleteCustomPrefab,
   loadCustomPrefabs,
 } from '../editor/customPrefabs';
-import {
+import type {
+  EndlessRunSnapshot,
+  EndlessStageEntry,
   EndlessWorkshopRunner,
-  loadEndlessStagePool,
-  type EndlessRunSnapshot,
-  type EndlessStageEntry,
 } from '../editor/endlessWorkshop';
-import { GamepadStudioController } from '../editor/gamepadStudio';
+import type { GamepadStudioController } from '../editor/gamepadStudio';
 import { analyzePacingByScreen, auditLevelReachability } from '../editor/pacingAnalyzer';
 import { CoursePackRunner, computePackVerifySignature } from '../editor/packRunner';
 import {
@@ -55,11 +54,6 @@ import {
 } from '../editor/state';
 import { loadStudioLayoutPrefs, saveStudioLayoutPrefs } from '../editor/studioLayout';
 import type { CameraPresetId, Viewport3DStats } from '../editor/viewportTypes';
-import {
-  buildRemixFromWorkshopContent,
-  buildWorkshopTags,
-  parseWorkshopContent,
-} from '../editor/workshop';
 import {
   buildCreatorContinueUrl,
   buildPlayShareUrl,
@@ -101,7 +95,6 @@ import {
   type CoursePack,
 } from '../level/packCodec';
 import type { LevelData, LightingPreset, QualityTier } from '../level/types';
-import { findCampaignStage } from '../level/worlds';
 import { getAssetRoot } from '../core/assetBase';
 import { getPlatformBridge, shouldRegisterServiceWorker } from '../platform/bridge';
 import { GpuPerfOverlay, type GpuFrameTelemetry } from './gpuProfiler';
@@ -288,14 +281,27 @@ function countLevelEntities(level: LevelData): number {
   return count;
 }
 
-function resolveTemplateById(idOrKey: string): LevelData | null {
+function resolveTemplateByIdSync(idOrKey: string): LevelData | null {
   const norm = idOrKey.trim().toLowerCase();
   if (!norm) return null;
   const starter = STARTER_TEMPLATES.find(
-    (t) => t.id.toLowerCase() === norm || t.name.toLowerCase() === norm,
+    (t) =>
+      t.id.toLowerCase() === norm ||
+      t.name.toLowerCase() === norm ||
+      t.level.id.toLowerCase() === norm ||
+      (t.level.phaseCode && t.level.phaseCode.toLowerCase() === norm),
   );
   if (starter) return structuredClone(starter.level);
   if (KNOWN_WORLD1_KEYS.has(norm)) return createRemixCopy(cloneWorld1Phase(norm));
+  return null;
+}
+
+async function resolveTemplateByIdAsync(idOrKey: string): Promise<LevelData | null> {
+  const syncMatch = resolveTemplateByIdSync(idOrKey);
+  if (syncMatch) return syncMatch;
+  const norm = idOrKey.trim().toLowerCase();
+  if (!norm) return null;
+  const { findCampaignStage } = await import('../level/worlds');
   const campaignMatch = findCampaignStage(norm);
   if (campaignMatch) return createRemixCopy(cloneLevelData(campaignMatch));
   return null;
@@ -513,7 +519,7 @@ async function resolveInitialLevel(): Promise<{
 
   const templateParam = (params.get('template') || '').trim();
   if (templateParam) {
-    const templated = resolveTemplateById(templateParam);
+    const templated = await resolveTemplateByIdAsync(templateParam);
     if (templated) {
       return {
         level: templated,
@@ -525,6 +531,7 @@ async function resolveInitialLevel(): Promise<{
 
   const stageParam = (params.get('stage') ?? (params.get('world') ? `${params.get('world')}-1` : '')).trim();
   if (stageParam) {
+    const { findCampaignStage } = await import('../level/worlds');
     const campaignStage = findCampaignStage(stageParam);
     if (campaignStage) {
       return {
@@ -723,7 +730,8 @@ export async function bootBloodStudio(): Promise<void> {
 
   const clearCheck = new ClearCheckTracker(store.level, false, { persist: true });
   const packRunner = new CoursePackRunner();
-  const endlessRunner = new EndlessWorkshopRunner();
+  let endlessRunner: EndlessWorkshopRunner | null = null;
+  const isEndlessActive = (): boolean => Boolean(endlessRunner?.isActive());
   const verifiedPackSignatures = new Set<string>();
   const bestClearTimes = loadBestClearTimes();
 
@@ -845,7 +853,7 @@ export async function bootBloodStudio(): Promise<void> {
     if (wasVerified) {
       clearCheck.syncLevel(store.level, { preverified: true });
     }
-    if (!store.isCreatorLocked && !disposed && !packRunner.isActive() && !endlessRunner.isActive()) {
+    if (!store.isCreatorLocked && !disposed && !packRunner.isActive() && !isEndlessActive()) {
       if (!saveAutosaveDraft(store.level)) {
         chrome.setSavedToast('Storage full — could not autosave draft', 'warn');
       }
@@ -1025,8 +1033,8 @@ export async function bootBloodStudio(): Promise<void> {
   };
 
   const exitEndlessRun = (restoreEditor = true): void => {
-    const wasActive = endlessRunner.isActive();
-    endlessRunner.stop();
+    const wasActive = isEndlessActive();
+    endlessRunner?.stop();
     chrome.setEndlessRunnerState(null);
     if (wasActive && restoreEditor && preEndlessEditorLevel) {
       const prev = preEndlessEditorLevel;
@@ -1117,7 +1125,7 @@ export async function bootBloodStudio(): Promise<void> {
     }
     clearCheck.endAttempt();
     if (packRunner.isActive()) exitPackRun(true);
-    if (endlessRunner.isActive()) exitEndlessRun(true);
+    if (isEndlessActive()) exitEndlessRun(true);
     syncStudioPresence(false);
     if (prePlaytestViewMode) {
       const restoreMode = prePlaytestViewMode;
@@ -1140,7 +1148,7 @@ export async function bootBloodStudio(): Promise<void> {
       prePlaytestViewMode = '2d';
       chrome.setViewMode(window.innerWidth >= 1120 ? 'split' : '3d');
       controller.resizeNow();
-    } else if (!packRunner.isActive() && !endlessRunner.isActive()) {
+    } else if (!packRunner.isActive() && !isEndlessActive()) {
       prePlaytestViewMode = null;
     }
     wonderPreview = false;
@@ -1215,7 +1223,7 @@ export async function bootBloodStudio(): Promise<void> {
       prePackEditorLevel = cloneLevelData(store.level);
       prePackEditorDirty = store.dirty;
     }
-    if (endlessRunner.isActive()) exitEndlessRun(false);
+    if (isEndlessActive()) exitEndlessRun(false);
     packRunner.start(normalizeCoursePack(pack));
     const first = packRunner.getCurrentStage();
     if (!first) return;
@@ -1227,7 +1235,7 @@ export async function bootBloodStudio(): Promise<void> {
       store.setLevel(cloneLevelData(entry.level), { resetHistory: false, markDirty: false });
     });
     canvas2d?.fitCourse();
-    const snap = endlessRunner.getSnapshot();
+    const snap = endlessRunner?.getSnapshot() ?? null;
     chrome.setEndlessRunnerState(snap);
     if (snap) updateEndlessRichPresence(snap.streak, entry.biome);
     if (!fullscreenPlay) {
@@ -1244,9 +1252,13 @@ export async function bootBloodStudio(): Promise<void> {
       preEndlessEditorLevel = cloneLevelData(store.level);
       preEndlessEditorDirty = store.dirty;
     }
+    const ewMod = await import('../editor/endlessWorkshop');
+    if (!endlessRunner) {
+      endlessRunner = new ewMod.EndlessWorkshopRunner();
+    }
     if (!reusePool || lastEndlessPool.length === 0) {
       chrome.setSavedToast('Loading Endless Workshop queue...');
-      lastEndlessPool = await loadEndlessStagePool(getPlatformBridge());
+      lastEndlessPool = await ewMod.loadEndlessStagePool(getPlatformBridge());
     }
     const snap = endlessRunner.start(lastEndlessPool);
     const first = endlessRunner.getCurrentEntry();
@@ -1284,7 +1296,7 @@ export async function bootBloodStudio(): Promise<void> {
     clearCheck.endAttempt();
     activePackCreatorSeal = null;
     activeLoadedPack = null;
-    const fresh = resolveTemplateById('blank_meadow') ?? createRemixCopy(cloneWorld1Phase('1-1'));
+    const fresh = resolveTemplateByIdSync('blank_meadow') ?? createRemixCopy(cloneWorld1Phase('1-1'));
     store.setCreatorLocked(false);
     withSilentAutoAudio(() => {
       store.setLevel(fresh, { resetHistory: true, markDirty: false });
@@ -1513,6 +1525,7 @@ export async function bootBloodStudio(): Promise<void> {
       const existingFileId = currentSavedEntryId
         ? loadStageFromLibrary(currentSavedEntryId)?.workshopFileId
         : undefined;
+      const { buildWorkshopTags } = await import('../editor/workshop');
       const res = await getPlatformBridge().publishWorkshopItem({
         title: store.level.name,
         description: description.trim() || store.level.description || '',
@@ -1543,6 +1556,7 @@ export async function bootBloodStudio(): Promise<void> {
       const existingFileId =
         pack.workshopFileId || (pack.id ? loadPackFromLibrary(pack.id)?.workshopFileId : undefined);
       const primary = pack.stages[0] ?? store.level;
+      const { buildWorkshopTags } = await import('../editor/workshop');
       const res = await getPlatformBridge().publishWorkshopItem({
         title: pack.name,
         description: pack.description,
@@ -1571,10 +1585,11 @@ export async function bootBloodStudio(): Promise<void> {
         return;
       }
       try {
+        const wsMod = await import('../editor/workshop');
         const parsed =
           mode === 'remix'
-            ? buildRemixFromWorkshopContent(rawJson, item.authorName)
-            : parseWorkshopContent(rawJson);
+            ? wsMod.buildRemixFromWorkshopContent(rawJson, item.authorName)
+            : wsMod.parseWorkshopContent(rawJson);
         if (parsed.kind === 'pack') {
           activeLoadedPack = parsed.pack;
           chrome.seedDraftPack(parsed.pack);
@@ -1659,13 +1674,13 @@ export async function bootBloodStudio(): Promise<void> {
         return;
       }
       if (action === 'next') {
-        const nextEntry = endlessRunner.advanceToNextStage();
+        const nextEntry = endlessRunner?.advanceToNextStage() ?? null;
         if (nextEntry) startEndlessEntryPlay(nextEntry);
         return;
       }
       if (action === 'upvote') {
-        const entry = endlessRunner.getCurrentEntry();
-        if (!entry) return;
+        const entry = endlessRunner?.getCurrentEntry() ?? null;
+        if (!entry || !endlessRunner) return;
         if (entry.workshopFileId) {
           void getPlatformBridge().voteWorkshopItem(entry.workshopFileId, true);
         }
@@ -1674,7 +1689,7 @@ export async function bootBloodStudio(): Promise<void> {
         return;
       }
       if (action === 'remix') {
-        const entry = endlessRunner.getCurrentEntry();
+        const entry = endlessRunner?.getCurrentEntry() ?? null;
         if (!entry) return;
         if (entry.source === 'workshop') recordWorkshopRemixed();
         playing = false;
@@ -1726,8 +1741,7 @@ export async function bootBloodStudio(): Promise<void> {
       saveCurrentToLibrary();
     },
     onLoadFromLibrary: (entryId: string) => {
-      const tpl = resolveTemplateById(entryId);
-      if (tpl) {
+      const applyTemplate = (tpl: LevelData) => {
         cancelPendingAutosave();
         currentSavedEntryId = null;
         clearCheck.endAttempt();
@@ -1741,11 +1755,19 @@ export async function bootBloodStudio(): Promise<void> {
         canvas2d?.fitCourse();
         scheduleSyncToWasm(true);
         chrome.setSavedToast(`Loaded "${tpl.name}"`, 'ok');
+      };
+      const tpl = resolveTemplateByIdSync(entryId);
+      if (tpl) {
+        applyTemplate(tpl);
         return;
       }
       const entry = loadStageFromLibrary(entryId);
       if (!entry) {
-        chrome.setSavedToast('Saved stage not found in Library.', 'warn');
+        void resolveTemplateByIdAsync(entryId).then((asyncTpl) => {
+          if (disposed) return;
+          if (asyncTpl) applyTemplate(asyncTpl);
+          else chrome.setSavedToast('Saved stage not found in Library.', 'warn');
+        });
         return;
       }
       cancelPendingAutosave();
@@ -2052,10 +2074,10 @@ export async function bootBloodStudio(): Promise<void> {
 
     if (!s.isInTransaction) {
       cancelPendingAutosave();
-      if (!s.isCreatorLocked && !packRunner.isActive() && !endlessRunner.isActive()) {
+      if (!s.isCreatorLocked && !packRunner.isActive() && !isEndlessActive()) {
         autosaveTimer = setTimeout(() => {
           autosaveTimer = null;
-          if (!disposed && !store.isCreatorLocked && !packRunner.isActive() && !endlessRunner.isActive()) {
+          if (!disposed && !store.isCreatorLocked && !packRunner.isActive() && !isEndlessActive()) {
             if (!saveAutosaveDraft(store.level)) {
               chrome.setSavedToast('Storage full — could not autosave draft', 'warn');
             }
@@ -2320,6 +2342,7 @@ export async function bootBloodStudio(): Promise<void> {
     if (info.workshopFileId) {
       const content = await bridge.loadWorkshopItemContent(info.workshopFileId);
       if (content) {
+        const { parseWorkshopContent } = await import('../editor/workshop');
         const parsed = parseWorkshopContent(content);
         if (parsed.kind === 'stage') {
           importDecodedLevel(parsed.level, null, 'Lobby');
@@ -2349,170 +2372,188 @@ export async function bootBloodStudio(): Promise<void> {
     if (lobbyParam) void loadLobbyStageById(lobbyParam);
   }
 
-  // Wire Gamepad Studio controller (yields automatically during active playtest)
+  // Wire Gamepad Studio controller lazily (yields automatically during active playtest)
   let gamepadPlaceDrag: PlaceDragContext | null = null;
   let gamepadWireOriginUid: string | null = null;
-  const gamepadStudio = new GamepadStudioController(
-    {
-      isPlaying: () => playing,
-      isModalOpen: () => chrome.getActiveModal() !== null || chrome.isRadialWheelOpen(),
-      closeModal: () => {
-        if (chrome.isRadialWheelOpen()) chrome.closeRadialWheel();
-        else chrome.openModal(null);
-      },
-      navigateModal: (dir) => chrome.navigateModalFocus(dir),
-      activateModalFocus: () => chrome.activateModalFocusedElement(),
-      cycleModalTab: (delta) => chrome.cycleModalTab(delta),
-      getGridSnapPx: () => store.gridSizePx || 16,
-      moveCursor: (dx, dy) => {
-        canvas2d?.moveGamepadCursor(dx, dy);
-      },
-      panCamera: (dx) => {
-        if (canvas2d) canvas2d.panToX(canvas2d.getViewportRange().centerX + dx);
-      },
-      zoomBy: (factor) => {
-        if (canvas2d) canvas2d.setZoom(canvas2d.getZoom() * factor);
-      },
-      confirmAtCursor: () => {
-        const res = canvas2d?.confirmAtGamepadCursor();
-        if (res?.action === 'placed') playDirectStudioCue('place');
-        else if (res?.action === 'erased') playDirectStudioCue('erase');
-      },
-      beginConfirmHoldAtCursor: () => {
-        if (!canvas2d || store.isCreatorLocked || store.tool !== 'place' || !isDragSizableKind(store.activeBrushKind)) {
-          return false;
-        }
-        const cur = canvas2d.getGamepadCursor();
-        const baseFloorGaps =
-          store.activeBrushKind === 'floor_gap' ? [...(store.level.floor_gaps ?? [])] : undefined;
-        store.beginTransaction();
-        const added = store.addEntity(store.activeBrushKind, cur.x, cur.y, undefined, {
-          snapOverride: true,
-          selectNew: true,
-        });
-        if (!added && store.activeBrushKind !== 'floor_gap') {
-          store.cancelTransaction();
-          return false;
-        }
-        applyInitialAutoConnect(store, added, false);
-        gamepadPlaceDrag = {
-          mode: 'place',
-          kind: store.activeBrushKind,
-          ref: added,
-          startX: cur.x,
-          startY: cur.y,
-          lastX: cur.x,
-          lastY: cur.y,
-          sized: false,
-          badgeText: '',
-          baseFloorGaps,
-        };
-        return true;
-      },
-      dragConfirmHoldAtCursor: () => {
-        if (!canvas2d || !gamepadPlaceDrag) return;
-        const cur = canvas2d.getGamepadCursor();
-        const g = store.gridSizePx || 16;
-        applyPlaceCreateDrag(
-          store,
-          gamepadPlaceDrag,
-          { x: cur.x, y: cur.y },
-          false,
-          (v, alt) => (alt || g <= 0 ? Math.round(v) : Math.round(v / g) * g),
-        );
-      },
-      endConfirmHoldAtCursor: () => {
-        if (!gamepadPlaceDrag) return;
-        const msg = gamepadPlaceDrag.badgeText;
-        store.commitTransaction('Gamepad Size Create');
-        gamepadPlaceDrag = null;
-        playDirectStudioCue('place');
-        if (msg) chrome.setSavedToast(msg, 'ok');
-      },
-      eraseAtCursor: () => {
-        if (canvas2d?.eraseAtGamepadCursor()) playDirectStudioCue('erase');
-      },
-      cycleTool: (dir) => {
-        const idx = TOOL_HOTKEYS.indexOf(store.tool);
-        store.setTool(TOOL_HOTKEYS[(idx + dir + TOOL_HOTKEYS.length) % TOOL_HOTKEYS.length]);
-      },
-      cycleBrush: (dir) => {
-        const idx = ENTITY_KINDS.indexOf(store.activeBrushKind);
-        const next = ENTITY_KINDS[(idx + dir + ENTITY_KINDS.length) % ENTITY_KINDS.length];
-        store.setActiveBrushKind(next);
-        if (store.tool === 'select' || store.tool === 'pan' || store.tool === 'erase') {
-          store.setTool('place');
-        }
-        chrome.setSavedToast(`Brush: ${ENTITY_CATALOG[next]?.label ?? next}`);
-      },
-      isPrefabToolActive: () => store.tool === 'prefab',
-      cyclePrefab: (dir) => {
-        const allPrefabs = [
-          ...loadCustomPrefabs().map((p) => ({ id: p.id, name: p.name })),
-          ...ARCHITECTURAL_PREFABS.map((p) => ({ id: p.id, name: p.name })),
-        ];
-        if (allPrefabs.length === 0) return;
-        const curIdx = Math.max(0, allPrefabs.findIndex((p) => p.id === store.activePrefabId));
-        const next = allPrefabs[(curIdx + dir + allPrefabs.length) % allPrefabs.length];
-        store.setActivePrefabId(next.id);
-        chrome.setSavedToast(`Prefab: ${next.name}`);
-      },
-      toggleWireLinkAtCursor: () => {
-        if (!canvas2d || store.isCreatorLocked) return;
-        const cur = canvas2d.getGamepadCursor();
-        const hit = canvas2d.hitTestAtWorld(cur.x, cur.y);
-        if (!gamepadWireOriginUid) {
-          if (hit && WIRE_SOURCE_SET.has(hit.kind)) {
-            const uid = ensureEntityUid(store.level, hit);
-            if (uid) {
-              gamepadWireOriginUid = uid;
-              chrome.setSavedToast('Wire Source Armed - Press L3 on Target');
+  let gamepadStudio: GamepadStudioController | null = null;
+  let gamepadInitStarted = false;
+  const initGamepadStudioOnce = () => {
+    if (gamepadInitStarted || disposed) return;
+    gamepadInitStarted = true;
+    void import('../editor/gamepadStudio').then(({ GamepadStudioController: Ctrl }) => {
+      if (disposed) return;
+      gamepadStudio = new Ctrl(
+        {
+          isPlaying: () => playing,
+          isModalOpen: () => chrome.getActiveModal() !== null || chrome.isRadialWheelOpen(),
+          closeModal: () => {
+            if (chrome.isRadialWheelOpen()) chrome.closeRadialWheel();
+            else chrome.openModal(null);
+          },
+          navigateModal: (dir) => chrome.navigateModalFocus(dir),
+          activateModalFocus: () => chrome.activateModalFocusedElement(),
+          cycleModalTab: (delta) => chrome.cycleModalTab(delta),
+          getGridSnapPx: () => store.gridSizePx || 16,
+          moveCursor: (dx, dy) => {
+            canvas2d?.moveGamepadCursor(dx, dy);
+          },
+          panCamera: (dx) => {
+            if (canvas2d) canvas2d.panToX(canvas2d.getViewportRange().centerX + dx);
+          },
+          zoomBy: (factor) => {
+            if (canvas2d) canvas2d.setZoom(canvas2d.getZoom() * factor);
+          },
+          confirmAtCursor: () => {
+            const res = canvas2d?.confirmAtGamepadCursor();
+            if (res?.action === 'placed') playDirectStudioCue('place');
+            else if (res?.action === 'erased') playDirectStudioCue('erase');
+          },
+          beginConfirmHoldAtCursor: () => {
+            if (!canvas2d || store.isCreatorLocked || store.tool !== 'place' || !isDragSizableKind(store.activeBrushKind)) {
+              return false;
             }
-          } else {
-            chrome.setSavedToast('Move cursor over P-Switch / Key / Sensor for L3 Wire');
-          }
-          return;
-        }
-        const originRef = findEntityRefByUid(store.level, gamepadWireOriginUid);
-        if (originRef && hit) {
-          const w = store.connectWire(originRef, hit, 'toggle');
-          chrome.setSavedToast(w ? 'Connected Signal Wire' : 'Wire cancelled', w ? 'ok' : 'default');
-        }
-        gamepadWireOriginUid = null;
-      },
-      addTrackNodeAtCursor: () => {
-        if (!canvas2d || store.isCreatorLocked) return;
-        const selTrack = store.selection.find((r) => r.kind === 'track_rail');
-        const idx = selTrack ? selTrack.index : (store.level.tracks?.length ?? 0) - 1;
-        if (idx < 0) return;
-        const cur = canvas2d.getGamepadCursor();
-        if (store.addTrackNode(idx, cur.x, cur.y)) {
-          playDirectStudioCue('place');
-          chrome.setSavedToast(`Added Track Node at ${cur.x},${cur.y}`, 'ok');
-        }
-      },
-      getBrushKinds: () => ENTITY_KINDS,
-      toggleRadialWheel: () => chrome.toggleRadialWheel(),
-      isRadialWheelOpen: () => chrome.isRadialWheelOpen(),
-      aimRadialWheel: (lx, ly) => chrome.aimRadialWheel(lx, ly),
-      confirmRadialWheel: () => chrome.confirmRadialWheel(),
-      closeRadialWheel: () => chrome.closeRadialWheel(),
-      togglePlaytest,
-      pauseToEditHere: () => {
-        actions.onEditHerePlaytest?.();
-      },
-      togglePhysicsDebug: () => {
-        actions.onTogglePhysicsDebug?.();
-      },
-      cycleSlowMo: () => {
-        cycleSlowMo();
-      },
-      renameStage: (nextName) => store.updateLevelMeta({ name: nextName }),
-      getStageName: () => store.level.name,
-    },
-    (glyphs) => chrome.setGamepadGlyphs(glyphs),
-  );
-  gamepadStudio.start();
+            const cur = canvas2d.getGamepadCursor();
+            const baseFloorGaps =
+              store.activeBrushKind === 'floor_gap' ? [...(store.level.floor_gaps ?? [])] : undefined;
+            store.beginTransaction();
+            const added = store.addEntity(store.activeBrushKind, cur.x, cur.y, undefined, {
+              snapOverride: true,
+              selectNew: true,
+            });
+            if (!added && store.activeBrushKind !== 'floor_gap') {
+              store.cancelTransaction();
+              return false;
+            }
+            applyInitialAutoConnect(store, added, false);
+            gamepadPlaceDrag = {
+              mode: 'place',
+              kind: store.activeBrushKind,
+              ref: added,
+              startX: cur.x,
+              startY: cur.y,
+              lastX: cur.x,
+              lastY: cur.y,
+              sized: false,
+              badgeText: '',
+              baseFloorGaps,
+            };
+            return true;
+          },
+          dragConfirmHoldAtCursor: () => {
+            if (!canvas2d || !gamepadPlaceDrag) return;
+            const cur = canvas2d.getGamepadCursor();
+            const g = store.gridSizePx || 16;
+            applyPlaceCreateDrag(
+              store,
+              gamepadPlaceDrag,
+              { x: cur.x, y: cur.y },
+              false,
+              (v, alt) => (alt || g <= 0 ? Math.round(v) : Math.round(v / g) * g),
+            );
+          },
+          endConfirmHoldAtCursor: () => {
+            if (!gamepadPlaceDrag) return;
+            const msg = gamepadPlaceDrag.badgeText;
+            store.commitTransaction('Gamepad Size Create');
+            gamepadPlaceDrag = null;
+            playDirectStudioCue('place');
+            if (msg) chrome.setSavedToast(msg, 'ok');
+          },
+          eraseAtCursor: () => {
+            if (canvas2d?.eraseAtGamepadCursor()) playDirectStudioCue('erase');
+          },
+          cycleTool: (dir) => {
+            const idx = TOOL_HOTKEYS.indexOf(store.tool);
+            store.setTool(TOOL_HOTKEYS[(idx + dir + TOOL_HOTKEYS.length) % TOOL_HOTKEYS.length]);
+          },
+          cycleBrush: (dir) => {
+            const idx = ENTITY_KINDS.indexOf(store.activeBrushKind);
+            const next = ENTITY_KINDS[(idx + dir + ENTITY_KINDS.length) % ENTITY_KINDS.length];
+            store.setActiveBrushKind(next);
+            if (store.tool === 'select' || store.tool === 'pan' || store.tool === 'erase') {
+              store.setTool('place');
+            }
+            chrome.setSavedToast(`Brush: ${ENTITY_CATALOG[next]?.label ?? next}`);
+          },
+          isPrefabToolActive: () => store.tool === 'prefab',
+          cyclePrefab: (dir) => {
+            const allPrefabs = [
+              ...loadCustomPrefabs().map((p) => ({ id: p.id, name: p.name })),
+              ...ARCHITECTURAL_PREFABS.map((p) => ({ id: p.id, name: p.name })),
+            ];
+            if (allPrefabs.length === 0) return;
+            const curIdx = Math.max(0, allPrefabs.findIndex((p) => p.id === store.activePrefabId));
+            const next = allPrefabs[(curIdx + dir + allPrefabs.length) % allPrefabs.length];
+            store.setActivePrefabId(next.id);
+            chrome.setSavedToast(`Prefab: ${next.name}`);
+          },
+          toggleWireLinkAtCursor: () => {
+            if (!canvas2d || store.isCreatorLocked) return;
+            const cur = canvas2d.getGamepadCursor();
+            const hit = canvas2d.hitTestAtWorld(cur.x, cur.y);
+            if (!gamepadWireOriginUid) {
+              if (hit && WIRE_SOURCE_SET.has(hit.kind)) {
+                const uid = ensureEntityUid(store.level, hit);
+                if (uid) {
+                  gamepadWireOriginUid = uid;
+                  chrome.setSavedToast('Wire Source Armed - Press L3 on Target');
+                }
+              } else {
+                chrome.setSavedToast('Move cursor over P-Switch / Key / Sensor for L3 Wire');
+              }
+              return;
+            }
+            const originRef = findEntityRefByUid(store.level, gamepadWireOriginUid);
+            if (originRef && hit) {
+              const w = store.connectWire(originRef, hit, 'toggle');
+              chrome.setSavedToast(w ? 'Connected Signal Wire' : 'Wire cancelled', w ? 'ok' : 'default');
+            }
+            gamepadWireOriginUid = null;
+          },
+          addTrackNodeAtCursor: () => {
+            if (!canvas2d || store.isCreatorLocked) return;
+            const selTrack = store.selection.find((r) => r.kind === 'track_rail');
+            const idx = selTrack ? selTrack.index : (store.level.tracks?.length ?? 0) - 1;
+            if (idx < 0) return;
+            const cur = canvas2d.getGamepadCursor();
+            if (store.addTrackNode(idx, cur.x, cur.y)) {
+              playDirectStudioCue('place');
+              chrome.setSavedToast(`Added Track Node at ${cur.x},${cur.y}`, 'ok');
+            }
+          },
+          getBrushKinds: () => ENTITY_KINDS,
+          toggleRadialWheel: () => chrome.toggleRadialWheel(),
+          isRadialWheelOpen: () => chrome.isRadialWheelOpen(),
+          aimRadialWheel: (lx, ly) => chrome.aimRadialWheel(lx, ly),
+          confirmRadialWheel: () => chrome.confirmRadialWheel(),
+          closeRadialWheel: () => chrome.closeRadialWheel(),
+          togglePlaytest,
+          pauseToEditHere: () => {
+            actions.onEditHerePlaytest?.();
+          },
+          togglePhysicsDebug: () => {
+            actions.onTogglePhysicsDebug?.();
+          },
+          cycleSlowMo: () => {
+            cycleSlowMo();
+          },
+          renameStage: (nextName) => store.updateLevelMeta({ name: nextName }),
+          getStageName: () => store.level.name,
+        },
+        (glyphs) => chrome.setGamepadGlyphs(glyphs),
+      );
+      gamepadStudio.start();
+    });
+  };
+  const onStudioGamepadConnected = () => initGamepadStudioOnce();
+  const initialPads = typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function'
+    ? navigator.getGamepads()
+    : null;
+  if (initialPads && Array.from(initialPads).some((p) => Boolean(p && p.connected !== false))) {
+    initGamepadStudioOnce();
+  } else if (typeof window !== 'undefined') {
+    window.addEventListener('gamepadconnected', onStudioGamepadConnected, { once: true });
+  }
 
   const forceHub = params.get('hub') === '1';
   const skipHub =
@@ -2627,7 +2668,7 @@ export async function bootBloodStudio(): Promise<void> {
           cause,
           tSec: s.playtestTimeSec,
         });
-        if (endlessRunner.isActive()) {
+        if (endlessRunner?.isActive()) {
           const deadRes = endlessRunner.onPlayerDeath();
           chrome.setEndlessRunnerState(deadRes.snapshot);
           if (deadRes.gameOver) {
@@ -2690,7 +2731,7 @@ export async function bootBloodStudio(): Promise<void> {
           saveBestClearTimes(bestClearTimes);
           if (activeGhostSamples.length >= 2) store.setBestClearGhost(activeGhostSamples);
         }
-        if (endlessRunner.isActive()) {
+        if (endlessRunner?.isActive()) {
           const snap = endlessRunner.onStageCleared(s.playtestTimeSec, s.coins);
           chrome.setEndlessRunnerState(snap);
           updateEndlessRichPresence(snap.streak, snap.biome);
@@ -2801,7 +2842,7 @@ export async function bootBloodStudio(): Promise<void> {
     }),
     getLevel: () => structuredClone(store.level),
     loadTemplate: (id: string) => {
-      const resolved = resolveTemplateById(id);
+      const resolved = resolveTemplateByIdSync(id);
       if (!resolved) return false;
       cancelPendingAutosave();
       currentSavedEntryId = null;
@@ -2974,9 +3015,9 @@ export async function bootBloodStudio(): Promise<void> {
       },
     startEndlessWorkshop: () => startEndlessWorkshopRun(false),
     stopEndlessWorkshop: () => exitEndlessRun(true),
-    getEndlessSnapshot: () => endlessRunner.getSnapshot(),
+    getEndlessSnapshot: () => endlessRunner?.getSnapshot() ?? null,
     completeEndlessStage: (timeSec = 12.4, coinsCollected = 10) => {
-      if (!endlessRunner.isActive()) return null;
+      if (!endlessRunner?.isActive()) return null;
       const snap = endlessRunner.onStageCleared(timeSec, coinsCollected);
       chrome.setEndlessRunnerState(snap);
       return snap;
@@ -3003,7 +3044,8 @@ export async function bootBloodStudio(): Promise<void> {
     clearPackAdvanceTimer();
     cancelPendingAutosave();
     if (syncTimer !== null) window.clearTimeout(syncTimer);
-    gamepadStudio.dispose();
+    window.removeEventListener('gamepadconnected', onStudioGamepadConnected);
+    gamepadStudio?.dispose();
     unsubStore();
     gpuPerfOverlay?.dispose();
     gizmos?.dispose();

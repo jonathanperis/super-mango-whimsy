@@ -3862,7 +3862,7 @@ test "wave45d single shadow gating, 3-mip bloom, and 1-tap bloom composite" {
         },
     }
     assert ok2
-    assert SMW_OUTPUT_GRADE_2D_WGSL.contains("dsun < 1.05")
+    assert SMW_OUTPUT_GRADE_2D_WGSL.contains("dsun_sq < 1.1025")
     assert !SMW_OUTPUT_GRADE_2D_WGSL.contains("sample_aux(0, uv + vec2f(")
 
     let sm3 = fletch_3d.Shader3DSlotMap.new()
@@ -3968,9 +3968,9 @@ test "wave45e zero-pow shaders, single-pass rt_scene, apply_live_lighting water-
     assert !SMW_WATER_WGSL.contains("sample_scene_depth")
     assert SMW_OUTPUT_GRADE_2D_WGSL.contains("pow124_vec3")
     assert SMW_OUTPUT_GRADE_2D_WGSL.contains("pow22_vec3")
-    assert SMW_OUTPUT_GRADE_2D_WGSL.contains("0.006262 - 0.361215 * s3")
+    assert SMW_OUTPUT_GRADE_2D_WGSL.contains("vec3f(0.006262) - s3 * 0.361215")
     assert !SMW_OUTPUT_GRADE_2D_WGSL.contains("safe_pow1(cl, 0.41666667)")
-    assert SMW_FXAA_CAS_2D_WGSL.contains("cas_rng > 0.006")
+    assert SMW_FXAA_CAS_2D_WGSL.contains("cas_rng > 0.012")
 
     provide { fletch.Headless.Software(64u32, 36u32) } {
         let bank = AssetBank.new()

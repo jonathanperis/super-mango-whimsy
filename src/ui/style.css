@@ -652,9 +652,10 @@ select:focus-visible,
   position: absolute;
   left: 0;
   top: 50%;
-  width: 3%;
+  width: 100%;
   height: 5px;
-  transform: translateY(-50%);
+  transform-origin: left center;
+  transform: translateY(-50%) scaleX(0.03);
   border-radius: 999px;
   background: linear-gradient(90deg, #43c463 0%, #ffd84d 68%, #f28a24 100%);
   box-shadow: 0 0 6px rgba(242, 168, 36, 0.45);
@@ -684,10 +685,17 @@ select:focus-visible,
   filter: drop-shadow(0 0 4px rgba(72, 224, 248, 0.85));
 }
 
+.hud-progress-pip-track {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
 .hud-progress-pip {
   position: absolute;
   top: 50%;
-  left: 3%;
+  left: 0;
   width: 16px;
   height: 16px;
   border-radius: 999px;

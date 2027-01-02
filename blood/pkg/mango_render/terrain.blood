@@ -485,17 +485,25 @@ pub fn build_sculpted_cap_styled(
             let out_m = out_base + pillow_out
             let wx_p = lerp_f32(p.sx, p.x, t_in) + p.nx * out_m
             let wz_p = lerp_f32(p.sz, p.z, t_in) + p.nz * out_m
-            let local_gz = (wz_p - z_center) / std.f32.max(0.01f32, scale_z)
-            let rx_t = smoothstep_f32(hx - 0.16f32, hx, std.f32.abs(wx_p - cx))
-            let roll_x = 0.016f32 * rx_t * rx_t
-            let top_surf_y = top_y - GRASS_CAP_TOP_OFFSET + sample_grass_cap_local_top_y(local_gz) - roll_x
-            let wy_p = if j <= 2u64 { top_surf_y }
-                       else if j == 3u64 { top_surf_y - 0.014f32 }
-                       else if j == 4u64 { top_y - 0.036f32 - roll_x * 0.5f32 }
-                       else if j == 5u64 { top_y - 0.044f32 - drop * 0.46f32 }
-                       else if j == 6u64 { top_y - 0.044f32 - drop * 0.84f32 }
-                       else if j == 7u64 { top_y - 0.044f32 - drop }
-                       else { top_y - 0.044f32 - drop * (if is_basalt { 0.92f32 } else { 0.86f32 }) }
+            let wy_p = if j <= 3u64 {
+                let local_gz = (wz_p - z_center) / std.f32.max(0.01f32, scale_z)
+                let rx_t = smoothstep_f32(hx - 0.16f32, hx, std.f32.abs(wx_p - cx))
+                let roll_x = 0.016f32 * rx_t * rx_t
+                let top_surf_y = top_y - GRASS_CAP_TOP_OFFSET + sample_grass_cap_local_top_y(local_gz) - roll_x
+                if j <= 2u64 { top_surf_y } else { top_surf_y - 0.014f32 }
+            } else if j == 4u64 {
+                let rx_t = smoothstep_f32(hx - 0.16f32, hx, std.f32.abs(wx_p - cx))
+                let roll_x = 0.016f32 * rx_t * rx_t
+                top_y - 0.036f32 - roll_x * 0.5f32
+            } else if j == 5u64 {
+                top_y - 0.044f32 - drop * 0.46f32
+            } else if j == 6u64 {
+                top_y - 0.044f32 - drop * 0.84f32
+            } else if j == 7u64 {
+                top_y - 0.044f32 - drop
+            } else {
+                top_y - 0.044f32 - drop * (if is_basalt { 0.92f32 } else { 0.86f32 })
+            }
             let v_uv = wz_p * 0.42f32 + std.f32.max(0.0f32, top_y - wy_p) * 0.42f32
             verts.push(fletch_3d.Vertex3D.new(
                 math.Vec3.new(wx_p, wy_p, wz_p),
@@ -1223,7 +1231,7 @@ priv fn add_prop(mut groups: Vec<PropInstanceGroup>, key: str, m: math.Mat4, tin
 }
 
 priv fn compose_trs(x: f32, y: f32, z: f32, yaw_rad: f32, sx: f32, sy: f32, sz: f32) -> math.Mat4 {
-    let q = math.Quat.from_axis_angle(math.Vec3.Y, yaw_rad)
+    let q = math.Quat.from_rotation_y(yaw_rad)
     math.Mat4.from_scale_rotation_translation(math.Vec3.new(sx, sy, sz), q, math.Vec3.new(x, y, z))
 }
 
@@ -1444,9 +1452,10 @@ priv fn build_stage_terrain_gpu_impl(
     let is_skyway = biome_id == "cloudspire_skyway"
     let is_interior = biome_id == "obsidian_keep"
     let is_lush = is_meadow || biome_id == "canopy_glade"
-    let turf_acc = empty_mesh()
-    let cliff_acc = empty_mesh()
-    let cliff_rear_acc = empty_mesh()
+    let est_v = (screen_count.to_u64() + 1u64) * 1024u64
+    let turf_acc = fletch_3d.Mesh3D { vertices: Vec.with_capacity(est_v), indices: Vec.with_capacity(est_v * 5u64) }
+    let cliff_acc = fletch_3d.Mesh3D { vertices: Vec.with_capacity(est_v), indices: Vec.with_capacity(est_v * 5u64) }
+    let cliff_rear_acc = fletch_3d.Mesh3D { vertices: Vec.with_capacity(est_v / 2u64), indices: Vec.with_capacity(est_v * 2u64) }
     let water_acc = if is_interior {
         build_valley_river_mesh_ex(world_w3d, -0.52f32, 0.2f32, -6.2f32, fluid_top)
     } else if biome_id == "canopy_glade" {
@@ -2071,7 +2080,7 @@ priv fn build_stage_terrain_gpu_impl(
                         let f_tint = if is_meadow { fletch_core.Rgba.rgb(88u8, 148u8, 72u8) } else { fletch_core.Rgba.rgb(98u8, 178u8, 74u8) }
                         let fm = math.Mat4.from_scale_rotation_translation(
                             math.Vec3.splat(fs),
-                            math.Quat.from_axis_angle(math.Vec3.Y, yaw).mul(math.Quat.from_axis_angle(math.Vec3.Z, rz)).mul(math.Quat.from_axis_angle(math.Vec3.X, 0.10f32)),
+                            math.Quat.from_rotation_y(yaw).mul(math.Quat.from_rotation_z(rz)).mul(math.Quat.from_rotation_x(0.10f32)),
                             math.Vec3.new(sub_x, fy, fz),
                         )
                         add_prop(mut foreground_groups, "fg_fern_frond", fm, f_tint)
@@ -2150,10 +2159,6 @@ priv fn build_stage_terrain_gpu_impl(
         idx_d = idx_d + 1i32
     }
 
-    turf_acc.compute_tangents()
-    turf_rear_acc.compute_tangents()
-    cliff_acc.compute_tangents()
-    cliff_rear_acc.compute_tangents()
     let turf_chunks = upload_mesh_x_chunks(turf_acc, 16.0f32)
     let turf_rear_chunks = upload_mesh_x_chunks(turf_rear_acc, 16.0f32)
     let cliff_shadow_chunks = upload_mesh_x_chunks(cliff_acc, 16.0f32)

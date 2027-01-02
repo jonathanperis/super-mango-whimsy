@@ -2160,6 +2160,7 @@ export class BlueprintCanvas {
 
     // Draw solid biome-themed floor segments
     const floorH = GAME_H - FLOOR_Y;
+    let clayGrad: CanvasGradient | null = null;
     for (const seg of solids) {
       if (seg.x1 < viewLeft - 16 || seg.x0 > viewRight + 16) continue;
       const sx0 = Math.max(seg.x0, Math.floor(viewLeft / 48) * 48 - 48);
@@ -2167,10 +2168,12 @@ export class BlueprintCanvas {
       const w = seg.x1 - seg.x0;
       if (w <= 0) continue;
 
-      const clayGrad = ctx.createLinearGradient(0, FLOOR_Y, 0, GAME_H);
-      clayGrad.addColorStop(0, visual.bodyStops[0]);
-      clayGrad.addColorStop(0.45, visual.bodyStops[1]);
-      clayGrad.addColorStop(1, visual.bodyStops[2]);
+      if (!clayGrad) {
+        clayGrad = ctx.createLinearGradient(0, FLOOR_Y, 0, GAME_H);
+        clayGrad.addColorStop(0, visual.bodyStops[0]);
+        clayGrad.addColorStop(0.45, visual.bodyStops[1]);
+        clayGrad.addColorStop(1, visual.bodyStops[2]);
+      }
       ctx.fillStyle = clayGrad;
       ctx.fillRect(seg.x0, FLOOR_Y, w, floorH);
 
@@ -2182,11 +2185,15 @@ export class BlueprintCanvas {
 
       const pebbleStart = Math.max(seg.x0 + 12, sx0);
       const pebbleEnd = Math.min(seg.x1 - 12, sx1);
-      ctx.fillStyle = visual.pebbleFill;
-      for (let px = Math.ceil(pebbleStart / 36) * 36; px <= pebbleEnd; px += 36) {
-        const py = FLOOR_Y + 20 + ((px * 13) % 16);
+      const firstPx = Math.ceil(pebbleStart / 36) * 36;
+      if (firstPx <= pebbleEnd) {
+        ctx.fillStyle = visual.pebbleFill;
         ctx.beginPath();
-        ctx.ellipse(px, py, 5, 3, 0.15, 0, Math.PI * 2);
+        for (let px = firstPx; px <= pebbleEnd; px += 36) {
+          const py = FLOOR_Y + 20 + ((px * 13) % 16);
+          ctx.moveTo(px + 5, py);
+          ctx.ellipse(px, py, 5, 3, 0.15, 0, Math.PI * 2);
+        }
         ctx.fill();
       }
 
@@ -2200,30 +2207,33 @@ export class BlueprintCanvas {
     }
 
     // Draw animated fluid columns at every floor_gaps range
+    let wfGrad: CanvasGradient | null = null;
+    const scroll = (simT * 84) % 24;
     for (let i = 0; i < gaps.length; i++) {
       const g = gaps[i];
       if (g.x1 < viewLeft - 24 || g.x0 > viewRight + 24) continue;
       const gw = g.x1 - g.x0;
-      const wfGrad = ctx.createLinearGradient(0, FLOOR_Y, 0, GAME_H + 14);
-      wfGrad.addColorStop(0, visual.fluidStops[0]);
-      wfGrad.addColorStop(0.25, visual.fluidStops[1]);
-      wfGrad.addColorStop(0.85, visual.fluidStops[2]);
-      wfGrad.addColorStop(1, visual.fluidStops[3]);
+      if (!wfGrad) {
+        wfGrad = ctx.createLinearGradient(0, FLOOR_Y, 0, GAME_H + 14);
+        wfGrad.addColorStop(0, visual.fluidStops[0]);
+        wfGrad.addColorStop(0.25, visual.fluidStops[1]);
+        wfGrad.addColorStop(0.85, visual.fluidStops[2]);
+        wfGrad.addColorStop(1, visual.fluidStops[3]);
+      }
       ctx.fillStyle = wfGrad;
       ctx.fillRect(g.x0, FLOOR_Y, gw, floorH + 14);
 
-      // Animated falling fluid streaks
-      const scroll = (simT * 84) % 24;
+      // Animated falling fluid streaks (batched into a single stroke)
       ctx.strokeStyle = visual.streakStroke;
       ctx.lineWidth = 1.6;
+      ctx.beginPath();
       for (let sx = g.x0 + 6; sx <= g.x1 - 5; sx += 9) {
         for (let sy = FLOOR_Y + scroll; sy < GAME_H + 8; sy += 24) {
-          ctx.beginPath();
           ctx.moveTo(sx, Math.max(FLOOR_Y + 2, sy));
           ctx.lineTo(sx, Math.min(GAME_H + 10, sy + 11));
-          ctx.stroke();
         }
       }
+      ctx.stroke();
 
       // Frothy foam/ember crest at top lip
       ctx.fillStyle = visual.crestFill;

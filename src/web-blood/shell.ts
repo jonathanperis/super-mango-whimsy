@@ -1347,12 +1347,31 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let extraModelsPromise: Promise<boolean> | null = null;
     const biomePromises = new Map<number, Promise<void>>();
 
+    let uploadKeyBlk: WasmBlock | null = null;
+    let uploadPayloadBlk: WasmBlock | null = null;
+    const ensureUploadKey = (bytes: Uint8Array): WasmBlock => {
+      if (!uploadKeyBlk || uploadKeyBlk.bytes < bytes.byteLength) {
+        if (uploadKeyBlk) freeBlk(e, uploadKeyBlk);
+        uploadKeyBlk = allocBlk(e, Math.max(128, bytes.byteLength));
+      }
+      new Uint8Array(e.memory.buffer, uploadKeyBlk.p, bytes.byteLength).set(bytes);
+      return uploadKeyBlk;
+    };
+    const ensureUploadPayload = (bytes: Uint8Array): WasmBlock => {
+      if (!uploadPayloadBlk || uploadPayloadBlk.bytes < bytes.byteLength) {
+        if (uploadPayloadBlk) freeBlk(e, uploadPayloadBlk);
+        uploadPayloadBlk = allocBlk(e, Math.max(65536, bytes.byteLength));
+      }
+      new Uint8Array(e.memory.buffer, uploadPayloadBlk.p, bytes.byteLength).set(bytes);
+      return uploadPayloadBlk;
+    };
+
     const commitModelEntry = (entry: PackedModelEntry): boolean => {
       if (loadedModelKeys.has(entry.key)) return true;
       const keyBytes = encoder.encode(entry.key);
-      const ok = withTempBytes(e, keyBytes, (kp, kn) =>
-        withTempBytes(e, entry.bytes, (bp, bn) => e.mango_web_load_glb(handle, kp, kn, entry.animated ? 1 : 0, bp, bn)),
-      );
+      const kb = ensureUploadKey(keyBytes);
+      const pb = ensureUploadPayload(entry.bytes);
+      const ok = e.mango_web_load_glb(handle, kb.p, keyBytes.byteLength, entry.animated ? 1 : 0, pb.p, entry.bytes.byteLength);
       if (!ok) {
         errors.push(`load_glb failed: ${entry.key}`);
         return false;
@@ -1393,10 +1412,17 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     ): boolean => {
       if (loadedTexKeys.has(def.key) || !img) return loadedTexKeys.has(def.key);
       const keyBytes = encoder.encode(def.key);
-      const ok = withTempBytes(e, keyBytes, (kp, kn) =>
-        withTempBytes(e, img.rgba, (bp, bn) =>
-          e.mango_web_load_texture_rgba(handle, kp, kn, img.width, img.height, def.srgb ? 1 : 0, bp, bn),
-        ),
+      const kb = ensureUploadKey(keyBytes);
+      const pb = ensureUploadPayload(img.rgba);
+      const ok = e.mango_web_load_texture_rgba(
+        handle,
+        kb.p,
+        keyBytes.byteLength,
+        img.width,
+        img.height,
+        def.srgb ? 1 : 0,
+        pb.p,
+        img.rgba.byteLength,
       );
       if (!ok) {
         errors.push(`load_texture_rgba failed: ${def.key}`);
@@ -1537,7 +1563,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         } else {
         let decodedLevel: LevelData | null = null;
         const [codecMod, authMod] = await Promise.all([
-          import('../level/codec'),
+          import('../level/shareCodec'),
           import('../level/creatorAuth'),
         ]);
         verifyCreatorOwnershipFn = authMod.verifyCreatorOwnership as typeof verifyCreatorOwnershipFn;
@@ -1743,6 +1769,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     }
     const popupPool: PopupSlot[] = [];
     let popupPoolCursor = 0;
+    let activePopupCount = 0;
     const pendingFlairTimers = new Set<number>();
     const clearPendingFlairTimers = () => {
       for (const id of pendingFlairTimers) window.clearTimeout(id);
@@ -1757,7 +1784,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       pendingFlairTimers.add(id);
     };
     const hidePopupSlot = (slot: PopupSlot) => {
-      slot.active = false;
+      if (slot.active) {
+        slot.active = false;
+        activePopupCount = Math.max(0, activePopupCount - 1);
+      }
       slot.el.style.opacity = '0';
       slot.el.style.visibility = 'hidden';
       slot.el.style.willChange = 'auto';
@@ -1860,6 +1890,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       const tx = Math.round(pos.x);
       const ty = Math.round(pos.y);
       slot.active = true;
+      activePopupCount += 1;
       slot.startMs = nowMs;
       slot.durMs = 950;
       slot.tx = tx;
@@ -1905,8 +1936,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       hudUi.dismissWelcome();
     };
     let touchFallbackEl: HTMLElement | null = null;
-    const prevTouchActions = new Set<InputAction>();
-    const prevPadActions = new Set<InputAction>();
+    let prevTouchMask = 0;
+    let prevPadMask = 0;
     let prevPadPause = false;
     const padCaptureBaseline = new Set<number>();
 
@@ -2150,8 +2181,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
     const armReleaseLatch = () => {
       hudUi?.clearTouchInput();
-      prevTouchActions.clear();
-      prevPadActions.clear();
+      prevTouchMask = 0;
+      prevPadMask = 0;
       syncBoundSets();
       const pads = getConnectedGamepads();
       for (const action of GAMEPAD_ACTIONS) {
@@ -2545,8 +2576,52 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     const effPressed = new Set<string>();
     const boundCodes = new Set<string>();
     const boundPadButtons = new Set<number>();
-    const nextTouchActions = new Set<InputAction>();
-    const nextPadActions = new Set<InputAction>();
+    const sfxCtxScratch = {
+      pan: 0,
+      eventPan: 0,
+      surfaceIdx: 0,
+      microCueMask: 0,
+      stompCombo: 0,
+      bridgeCreak: false,
+      floatCrumble: false,
+      axeWhoosh: false,
+      flameErupt: false,
+      fishBreach: false,
+      birdChirp: false,
+      spiderHop: false,
+      sawNear: false,
+      wonderCoins: 0,
+      totalWonderCoins: 0,
+    };
+    const hudStatsScratch = {
+      hearts: 3,
+      maxHearts: 3,
+      lives: 3,
+      score: 0,
+      coinsCollected: 0,
+      totalCoins: 0,
+      checkpointActive: false,
+    };
+    const hudProgFlagsScratch = {
+      checkpoint: false,
+      whimsy: false,
+      goal: false,
+    };
+    const hudTriggerScratch: {
+      keysCollected: number;
+      totalKeys: number;
+      pSwitchRemainingSec: number;
+      pSwitchDurationSec: number;
+      clearConditionLabel?: string;
+      clearConditionMet?: boolean;
+    } = {
+      keysCollected: 0,
+      totalKeys: 0,
+      pSwitchRemainingSec: 0,
+      pSwitchDurationSec: 1,
+      clearConditionLabel: undefined,
+      clearConditionMet: undefined,
+    };
     let cachedBindingsRef: ControlBindings | null = null;
     const syncBoundSets = () => {
       if (cachedBindingsRef === controlBindings) return;
@@ -3212,9 +3287,11 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           }
           prevPadPause = padPauseNow;
 
-          nextTouchActions.clear();
-          nextPadActions.clear();
-          for (const action of GAMEPAD_ACTIONS) {
+          let nextTouchMask = 0;
+          let nextPadMask = 0;
+          for (let ai = 0; ai < GAMEPAD_ACTIONS.length; ai += 1) {
+            const action = GAMEPAD_ACTIONS[ai];
+            const bit = 1 << ai;
             const canonCode = CANONICAL_ACTION_KEYS[action];
             const tOn = touchActive[action];
             const pRaw = readPadActionState(pads, action);
@@ -3225,20 +3302,18 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             const kDown = kRaw && !kbdLatchActions.has(action);
             const kPressed = kPressedRaw && !kbdLatchActions.has(action);
             const pOn = pRaw && !padLatchActions.has(action);
-            if (tOn) nextTouchActions.add(action);
-            if (pOn) nextPadActions.add(action);
-            const tPressed = tOn && !prevTouchActions.has(action);
-            const pPressed = pOn && !prevPadActions.has(action);
+            if (tOn) nextTouchMask |= bit;
+            if (pOn) nextPadMask |= bit;
+            const tPressed = tOn && (prevTouchMask & bit) === 0;
+            const pPressed = pOn && (prevPadMask & bit) === 0;
             if (kDown || tOn || pOn) effKeys.add(canonCode);
             if (kPressed || tPressed || pPressed) {
               effPressed.add(canonCode);
               dismissWelcomeOnce();
             }
           }
-          prevTouchActions.clear();
-          for (const a of nextTouchActions) prevTouchActions.add(a);
-          prevPadActions.clear();
-          for (const a of nextPadActions) prevPadActions.add(a);
+          prevTouchMask = nextTouchMask;
+          prevPadMask = nextPadMask;
           inputCtrl.state.keys = effKeys;
           inputCtrl.state.pressed = effPressed;
           try {
@@ -3304,7 +3379,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           const meshesChanged = (!firstFrameDone || meshesDirty || lastMeshDescSig === null)
             ? syncGpuMeshes()
             : false;
-          syncGpuSkins();
+          if (!firstFrameDone || stSkinnedLoaded > 0) {
+            syncGpuSkins();
+          }
           if (!firstFrameDone || compTexDirty) {
             syncCompTextures();
           }
@@ -3460,7 +3537,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
           renderer.renderPrepared(e, scratch);
           renderedFrameCount += 1;
-          tickWorldPopups(performance.now());
+          if (activePopupCount > 0) {
+            tickWorldPopups(performance.now());
+          }
 
           // Lazy-load biome textures & models (and retry after backoff if a previous attempt failed).
           if (!loadedBiomes.has(biome)) {
@@ -3495,23 +3574,22 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           const stereoPan = Math.max(-0.75, Math.min(0.75, (hSnap.playerXPx / 48.0 - hSnap.camX) / 5.5));
           const microCueMask = hSnap.microCueMask;
           if (sfxMask || microCueMask || bridgeCreak || floatCrumble || axeWhoosh || flameErupt || fishBreach || birdChirp || spiderHop || sawNear) {
-            audio.playSfxMask(sfxMask, {
-              pan: stereoPan,
-              eventPan: hSnap.eventPan,
-              surfaceIdx: hSnap.surfaceIdx,
-              microCueMask,
-              stompCombo,
-              bridgeCreak,
-              floatCrumble,
-              axeWhoosh,
-              flameErupt,
-              fishBreach,
-              birdChirp,
-              spiderHop,
-              sawNear: sawNear && hSnap.sawIntensity <= 0.01,
-              wonderCoins: hSnap.wonderCoins,
-              totalWonderCoins: hSnap.totalWonderCoins,
-            });
+            sfxCtxScratch.pan = stereoPan;
+            sfxCtxScratch.eventPan = hSnap.eventPan;
+            sfxCtxScratch.surfaceIdx = hSnap.surfaceIdx;
+            sfxCtxScratch.microCueMask = microCueMask;
+            sfxCtxScratch.stompCombo = stompCombo;
+            sfxCtxScratch.bridgeCreak = bridgeCreak;
+            sfxCtxScratch.floatCrumble = floatCrumble;
+            sfxCtxScratch.axeWhoosh = axeWhoosh;
+            sfxCtxScratch.flameErupt = flameErupt;
+            sfxCtxScratch.fishBreach = fishBreach;
+            sfxCtxScratch.birdChirp = birdChirp;
+            sfxCtxScratch.spiderHop = spiderHop;
+            sfxCtxScratch.sawNear = sawNear && hSnap.sawIntensity <= 0.01;
+            sfxCtxScratch.wonderCoins = hSnap.wonderCoins;
+            sfxCtxScratch.totalWonderCoins = hSnap.totalWonderCoins;
+            audio.playSfxMask(sfxMask, sfxCtxScratch);
           }
           if (hudUi && !qa.paused && !qa.inStudio) {
             if ((sfxMask & SFX_WALL_JUMP) !== 0) hudUi.triggerHaptic('wall_jump');
@@ -3606,20 +3684,18 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               syncHudStageMeta(`w${hSnap.activeWorld}_p${hSnap.activePhase}`);
               syncRichPresence(`w${hSnap.activeWorld}_p${hSnap.activePhase}`);
             }
-            hudUi.updateStats({
-              hearts: hSnap.hearts,
-              maxHearts: hSnap.maxHearts,
-              lives: hSnap.lives,
-              score: hSnap.score,
-              coinsCollected: hSnap.coins,
-              totalCoins: hSnap.totalCoins,
-              checkpointActive: hSnap.checkpointActive,
-            });
-            hudUi.updateProgress(hSnap.progress01, {
-              checkpoint: hSnap.checkpointActive,
-              whimsy: hSnap.wonderActive || hSnap.wonderSeedCollected,
-              goal: hSnap.victory,
-            });
+            hudStatsScratch.hearts = hSnap.hearts;
+            hudStatsScratch.maxHearts = hSnap.maxHearts;
+            hudStatsScratch.lives = hSnap.lives;
+            hudStatsScratch.score = hSnap.score;
+            hudStatsScratch.coinsCollected = hSnap.coins;
+            hudStatsScratch.totalCoins = hSnap.totalCoins;
+            hudStatsScratch.checkpointActive = hSnap.checkpointActive;
+            hudUi.updateStats(hudStatsScratch);
+            hudProgFlagsScratch.checkpoint = hSnap.checkpointActive;
+            hudProgFlagsScratch.whimsy = hSnap.wonderActive || hSnap.wonderSeedCollected;
+            hudProgFlagsScratch.goal = hSnap.victory;
+            hudUi.updateProgress(hSnap.progress01, hudProgFlagsScratch);
             hudUi.setWonderProgress(
               hSnap.wonderCoins,
               hSnap.totalWonderCoins,
@@ -3642,14 +3718,13 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                   : clearCond === 'speedrun_par'
                     ? hSnap.timerSec <= hSnap.parTimeSec
                     : undefined;
-            hudUi.updateTriggerStatus({
-              keysCollected: hSnap.keysCollected,
-              totalKeys: hSnap.totalKeys,
-              pSwitchRemainingSec: hSnap.pSwitchSec,
-              pSwitchDurationSec: Math.max(1, pSwitchPeakSec),
-              clearConditionLabel: clearCondLabel,
-              clearConditionMet: clearCondMet,
-            });
+            hudTriggerScratch.keysCollected = hSnap.keysCollected;
+            hudTriggerScratch.totalKeys = hSnap.totalKeys;
+            hudTriggerScratch.pSwitchRemainingSec = hSnap.pSwitchSec;
+            hudTriggerScratch.pSwitchDurationSec = Math.max(1, pSwitchPeakSec);
+            hudTriggerScratch.clearConditionLabel = clearCondLabel;
+            hudTriggerScratch.clearConditionMet = clearCondMet;
+            hudUi.updateTriggerStatus(hudTriggerScratch);
             themeSync?.sync(qa.wonderMix > 0.5 ? '#05081e' : (BIOME_THEME_HEX[qa.biome] ?? '#1c88eb'));
 
             // World-space floating popups + bottom toast notifications on monotonic gameplay transitions
@@ -4155,6 +4230,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         freeBlk(exportsObj, skinWeightBlk);
         freeBlk(exportsObj, skinPalBlk);
         freeBlk(exportsObj, skinBindBlk);
+        freeBlk(exportsObj, uploadKeyBlk);
+        freeBlk(exportsObj, uploadPayloadBlk);
+        uploadKeyBlk = null;
+        uploadPayloadBlk = null;
         for (const b of extraBlks) freeBlk(exportsObj, b);
       }
     };

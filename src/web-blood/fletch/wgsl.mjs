@@ -1368,10 +1368,17 @@ for (let i = 0; i < 256; i++) {
   const c = i / 255;
   srgbToLinLut[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
 }
+const LIN_TO_SRGB_LUT_SIZE = 4096;
+const linToSrgbLut = new Uint8Array(LIN_TO_SRGB_LUT_SIZE);
+for (let i = 0; i < LIN_TO_SRGB_LUT_SIZE; i++) {
+  const c = i / (LIN_TO_SRGB_LUT_SIZE - 1);
+  const s = c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+  linToSrgbLut[i] = Math.min(255, Math.max(0, Math.round(s * 255)));
+}
 const linToSrgbU8 = (c) => {
-  const cl = c < 0 ? 0 : (c > 1 ? 1 : c);
-  const s = cl <= 0.0031308 ? cl * 12.92 : 1.055 * Math.pow(cl, 1 / 2.4) - 0.055;
-  return Math.min(255, Math.max(0, Math.round(s * 255)));
+  if (c <= 0) return 0;
+  if (c >= 1) return 255;
+  return linToSrgbLut[(c * (LIN_TO_SRGB_LUT_SIZE - 1) + 0.5) | 0];
 };
 
 export function buildMipLevelRgba(prev, pw, ph, srgb) {
@@ -1745,17 +1752,9 @@ export function createM15CustomShaderPipes(device, layouts, caches) {
     }
     return entry.shadowPipes;
   };
-  const getC3dDynPipe = (slot, gen, fmt, depthFmt, hasInst, blendIdx, dt, dnw, cm, isSkinned = false) => {
-    const skey = shaderCacheKey(slot, gen);
-    const entry = c3dShaderCache.get(skey);
-    if (!entry) return null;
+  const getC3dDynPipeFor = (entry, fmt, depthFmt, byInt, hasInst, blendIdx, dt, dnw, cm, isSkinned = false) => {
     const useSkin = Boolean(isSkinned && entry.hasSkin);
     const bi = (blendIdx >= 0 && blendIdx < 7) ? blendIdx : 0;
-    if (!entry.dynByFmt) entry.dynByFmt = new Map();
-    let byDepth = entry.dynByFmt.get(fmt);
-    if (!byDepth) { byDepth = new Map(); entry.dynByFmt.set(fmt, byDepth); }
-    let byInt = byDepth.get(depthFmt);
-    if (!byInt) { byInt = new Map(); byDepth.set(depthFmt, byInt); }
     const key = (hasInst ? 1 : 0) | (bi << 1) | ((dt & 3) << 4) | ((dnw & 1) << 6) | ((cm & 3) << 7) | (useSkin ? 512 : 0);
     let p = byInt.get(key);
     if (!p) {
@@ -1784,16 +1783,24 @@ export function createM15CustomShaderPipes(device, layouts, caches) {
     if (!byDepth) { byDepth = new Map(); entry.pipes.set(fmt, byDepth); }
     let holder = byDepth.get(depthFmt);
     if (!holder) {
+      const byInt = new Map();
       holder = {
         usesTangent: entry.usesTangent,
         hasSkin: entry.hasSkin,
-        getP: (bi) => getC3dDynPipe(slot, gen, fmt, depthFmt, false, (bi >= 0 && bi < 7) ? bi : 0, 0, 0, 0, false),
-        getPInst: (bi) => getC3dDynPipe(slot, gen, fmt, depthFmt, true, (bi >= 0 && bi < 7) ? bi : 0, 0, 0, 0, false),
-        getPSkinInst: (bi) => entry.hasSkin ? getC3dDynPipe(slot, gen, fmt, depthFmt, true, (bi >= 0 && bi < 7) ? bi : 0, 0, 0, 0, true) : null,
+        byInt,
+        getDyn: (hasInst, bi, dt, dnw, cm, isSkinned = false) =>
+          getC3dDynPipeFor(entry, fmt, depthFmt, byInt, hasInst, bi, dt, dnw, cm, isSkinned),
+        getP: (bi) => getC3dDynPipeFor(entry, fmt, depthFmt, byInt, false, (bi >= 0 && bi < 7) ? bi : 0, 0, 0, 0, false),
+        getPInst: (bi) => getC3dDynPipeFor(entry, fmt, depthFmt, byInt, true, (bi >= 0 && bi < 7) ? bi : 0, 0, 0, 0, false),
+        getPSkinInst: (bi) => entry.hasSkin ? getC3dDynPipeFor(entry, fmt, depthFmt, byInt, true, (bi >= 0 && bi < 7) ? bi : 0, 0, 0, 0, true) : null,
       };
       byDepth.set(depthFmt, holder);
     }
     return holder;
+  };
+  const getC3dDynPipe = (slot, gen, fmt, depthFmt, hasInst, blendIdx, dt, dnw, cm, isSkinned = false) => {
+    const holder = getC3dPipes(slot, gen, fmt, depthFmt);
+    return holder ? holder.getDyn(hasInst, blendIdx, dt, dnw, cm, isSkinned) : null;
   };
   const getC2dPipe = (slot, gen, fmt, blendIdx, stMode = -1, depthOnlyFmt = null) => {
     const skey = shaderCacheKey(slot, gen);

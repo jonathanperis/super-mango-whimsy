@@ -32,6 +32,7 @@ export class CourseMinimap {
   private _staticCanvas: HTMLCanvasElement | null = null;
   private _staticCtx: CanvasRenderingContext2D | null = null;
   private _staticDirty = true;
+  private _lastStaticKey = '';
   private _resizeObserver: ResizeObserver | null = null;
   private _unsub: (() => void) | null = null;
   private _rafId = 0;
@@ -69,7 +70,12 @@ export class CourseMinimap {
     window.addEventListener('resize', this._onWindowResize);
 
     this._unsub = this._store.subscribe(() => {
-      this._staticDirty = true;
+      const lv = this._store.level;
+      const staticKey = `${this._store.levelVersion}|${lv.defaultLighting ?? 'sunny'}|${lv.biome ?? ''}|${lv.fluid ?? ''}|${this._store.validation.issues.length}`;
+      if (staticKey !== this._lastStaticKey) {
+        this._lastStaticKey = staticKey;
+        this._staticDirty = true;
+      }
       this._scheduleDraw();
     });
 

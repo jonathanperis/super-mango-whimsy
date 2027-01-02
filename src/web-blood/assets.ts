@@ -183,41 +183,43 @@ export interface DecodedRgbaImage {
 }
 
 const MAX_TEX_DIM = 512;
-let sharedDecodeOffscreen: OffscreenCanvas | null = null;
-let sharedDecodeOffscreenCtx: OffscreenCanvasRenderingContext2D | null = null;
-let sharedDecodeCanvas: HTMLCanvasElement | null = null;
-let sharedDecodeCanvasCtx: CanvasRenderingContext2D | null = null;
+const MAX_DECODE_BUCKETS = 8;
+const readbackCtxBuckets = new Map<
+  number,
+  CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+>();
 
 function acquireReadback2dContext(
   w: number,
   h: number,
 ): CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null {
+  const key = (w << 12) | h;
+  const cached = readbackCtxBuckets.get(key);
+  if (cached) return cached;
+  let ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
   if (typeof OffscreenCanvas !== 'undefined') {
-    if (!sharedDecodeOffscreen) {
-      sharedDecodeOffscreen = new OffscreenCanvas(w, h);
-      sharedDecodeOffscreenCtx = sharedDecodeOffscreen.getContext('2d', { willReadFrequently: true });
-    } else if (sharedDecodeOffscreen.width !== w || sharedDecodeOffscreen.height !== h) {
-      sharedDecodeOffscreen.width = w;
-      sharedDecodeOffscreen.height = h;
+    const oc = new OffscreenCanvas(w, h);
+    ctx = oc.getContext('2d', { willReadFrequently: true });
+  } else {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    ctx = c.getContext('2d', { willReadFrequently: true });
+  }
+  if (ctx) {
+    if (readbackCtxBuckets.size >= MAX_DECODE_BUCKETS) {
+      const oldest = readbackCtxBuckets.keys().next().value;
+      if (oldest !== undefined) readbackCtxBuckets.delete(oldest);
     }
-    return sharedDecodeOffscreenCtx;
+    readbackCtxBuckets.set(key, ctx);
   }
-  if (!sharedDecodeCanvas) {
-    sharedDecodeCanvas = document.createElement('canvas');
-    sharedDecodeCanvas.width = w;
-    sharedDecodeCanvas.height = h;
-    sharedDecodeCanvasCtx = sharedDecodeCanvas.getContext('2d', { willReadFrequently: true });
-  } else if (sharedDecodeCanvas.width !== w || sharedDecodeCanvas.height !== h) {
-    sharedDecodeCanvas.width = w;
-    sharedDecodeCanvas.height = h;
-  }
-  return sharedDecodeCanvasCtx;
+  return ctx;
 }
 
-export function convertRgbaToLuminanceHeight(rgba: Uint8Array): Uint8Array {
-  const out = new Uint8Array(rgba.length);
+export function convertRgbaToLuminanceHeight(rgba: Uint8Array, inPlace = false): Uint8Array {
+  const out = inPlace ? rgba : new Uint8Array(rgba.length);
   for (let i = 0; i + 3 < rgba.length; i += 4) {
-    const lum = Math.max(0, Math.min(255, Math.round(0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2])));
+    const lum = (19595 * rgba[i] + 38470 * rgba[i + 1] + 7471 * rgba[i + 2] + 32768) >>> 16;
     out[i] = lum;
     out[i + 1] = lum;
     out[i + 2] = lum;
@@ -227,20 +229,22 @@ export function convertRgbaToLuminanceHeight(rgba: Uint8Array): Uint8Array {
 }
 
 /** Swizzles Three.js clayMaskMap `[R=rough, G=metal, B=emissive]` into glTF metallicRoughness `[G=rough, B=metal]`. */
-export function convertHeroMaskToGltfMr(rgba: Uint8Array): Uint8Array {
-  const out = new Uint8Array(rgba.length);
+export function convertHeroMaskToGltfMr(rgba: Uint8Array, inPlace = false): Uint8Array {
+  const out = inPlace ? rgba : new Uint8Array(rgba.length);
   for (let i = 0; i + 3 < rgba.length; i += 4) {
+    const r = rgba[i];
+    const g = rgba[i + 1];
     out[i] = 255;
-    out[i + 1] = rgba[i];
-    out[i + 2] = rgba[i + 1];
+    out[i + 1] = r;
+    out[i + 2] = g;
     out[i + 3] = 255;
   }
   return out;
 }
 
 /** Swizzles a greyscale roughness map into dielectric glTF metallicRoughness `[R=255(AO), G=rough, B=0(metal), A=255]`. */
-export function convertGreyscaleRoughToGltfMr(rgba: Uint8Array): Uint8Array {
-  const out = new Uint8Array(rgba.length);
+export function convertGreyscaleRoughToGltfMr(rgba: Uint8Array, inPlace = false): Uint8Array {
+  const out = inPlace ? rgba : new Uint8Array(rgba.length);
   for (let i = 0; i + 3 < rgba.length; i += 4) {
     out[i] = 255;
     out[i + 1] = rgba[i + 1];
@@ -347,7 +351,7 @@ export async function decodeWebpToRgba(
     bmp.close();
     throw new Error(`2D canvas context unavailable for ${url}`);
   }
-  ctx.clearRect(0, 0, w, h);
+  ctx.globalCompositeOperation = 'copy';
   if (flipY) {
     ctx.save();
     ctx.translate(0, h);
@@ -364,11 +368,11 @@ export async function decodeWebpToRgba(
     width: w,
     height: h,
     rgba: swizzleMaskToGltfMr
-      ? convertHeroMaskToGltfMr(raw)
+      ? convertHeroMaskToGltfMr(raw, true)
       : swizzleGreyscaleRoughToGltfMr
-        ? convertGreyscaleRoughToGltfMr(raw)
+        ? convertGreyscaleRoughToGltfMr(raw, true)
         : deriveHeight
-          ? convertRgbaToLuminanceHeight(raw)
+          ? convertRgbaToLuminanceHeight(raw, true)
           : raw,
   };
 }
