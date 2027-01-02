@@ -1726,6 +1726,9 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
     let nc = cap;
     while (nc < needed) nc *= 2;
     gl.bufferData(target, nc, gl.DYNAMIC_DRAW);
+    if (target === gl.UNIFORM_BUFFER) {
+      gs.uboBuf.fill(undefined); gs.uboOff.fill(-1); gs.uboSz.fill(-1);
+    }
     return nc;
   };
   const syncMeshes = (descs, vertsBytes, indicesBytes) => {
