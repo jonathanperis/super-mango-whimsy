@@ -166,7 +166,7 @@ export function attachWebInputListeners(canvas, state = null, options = {}) {
       inp.gamepads = out;
       return out;
     },
-    writePacketEx(memory, ptr, flags = 0, backingScale = 1) {
+    writePacketEx(memory, ptr, flags = 0, backingScale = 1, skipGamepads = false) {
       if (memory.buffer !== pktBuf) {
         pktBuf = memory.buffer;
         pktU32 = new Uint32Array(pktBuf);
@@ -174,85 +174,84 @@ export function attachWebInputListeners(canvas, state = null, options = {}) {
         pktF32 = new Float32Array(pktBuf);
       }
       const p4 = ptr >>> 2, n4 = WEB_INPUT_PACKET_EX_BYTES >>> 2;
-      const u32 = pktU32.subarray(p4, p4 + n4);
-      const i32 = pktI32.subarray(p4, p4 + n4);
-      const f32 = pktF32.subarray(p4, p4 + n4);
-      u32.fill(0);
+      pktU32.fill(0, p4, p4 + n4);
       for (const code of inp.keys) {
         const ki = domCodeToKeyIndex(code);
-        if (ki >= 0 && ki < 82) u32[ki >>> 5] |= 1 << (ki & 31);
+        if (ki >= 0 && ki < 82) pktU32[p4 + (ki >>> 5)] |= 1 << (ki & 31);
       }
       for (const code of inp.pressed) {
         const ki = domCodeToKeyIndex(code);
-        if (ki >= 0 && ki < 82) u32[3 + (ki >>> 5)] |= 1 << (ki & 31);
+        if (ki >= 0 && ki < 82) pktU32[p4 + 3 + (ki >>> 5)] |= 1 << (ki & 31);
       }
       for (const code of inp.repeat) {
         const ki = domCodeToKeyIndex(code);
-        if (ki >= 0 && ki < 82) u32[6 + (ki >>> 5)] |= 1 << (ki & 31);
+        if (ki >= 0 && ki < 82) pktU32[p4 + 6 + (ki >>> 5)] |= 1 << (ki & 31);
       }
       inp.pressed.clear();
       inp.repeat.clear();
       // Active touches OR MouseButton.Left when touchEmulatesMouse.
-      u32[9] = ((inp.mouseButtons & 31) | (touchEmulatesMouse && inp.touches.size > 0 ? 1 : 0)) >>> 0;
-      f32[10] = Number.isFinite(inp.mouseX) ? inp.mouseX : 0;
-      f32[11] = Number.isFinite(inp.mouseY) ? inp.mouseY : 0;
-      f32[12] = Number.isFinite(inp.wheelX) ? inp.wheelX : 0;
-      f32[13] = Number.isFinite(inp.wheelY) ? inp.wheelY : 0;
+      pktU32[p4 + 9] = ((inp.mouseButtons & 31) | (touchEmulatesMouse && inp.touches.size > 0 ? 1 : 0)) >>> 0;
+      pktF32[p4 + 10] = Number.isFinite(inp.mouseX) ? inp.mouseX : 0;
+      pktF32[p4 + 11] = Number.isFinite(inp.mouseY) ? inp.mouseY : 0;
+      pktF32[p4 + 12] = Number.isFinite(inp.wheelX) ? inp.wheelX : 0;
+      pktF32[p4 + 13] = Number.isFinite(inp.wheelY) ? inp.wheelY : 0;
       inp.wheelX = 0;
       inp.wheelY = 0;
-      u32[14] = inp.modifiers >>> 0;
-      f32[15] = Number.isFinite(backingScale) && backingScale > 0 ? backingScale : 1;
+      pktU32[p4 + 14] = inp.modifiers >>> 0;
+      pktF32[p4 + 15] = Number.isFinite(backingScale) && backingScale > 0 ? backingScale : 1;
       let gpMask = 0;
-      const pads = this.pollGamepads();
-      for (let pi = 0; pi < 4; pi++) {
-        const gp = pads[pi];
-        if (!gp) continue;
-        gpMask |= 1 << pi;
-        let btns = 0;
-        const gBtns = gp.buttons || [];
-        const gAxes = gp.axes || [];
-        const isStandard = gp.mapping === "standard";
-        if (isStandard) {
-          for (let fi = 0; fi < 16; fi++) {
-            const bi = W3C_STD_BTN_FOR_FLETCH[fi];
-            if (bi < gBtns.length && gBtns[bi]?.pressed) btns |= 1 << fi;
+      if (!skipGamepads) {
+        const pads = this.pollGamepads();
+        for (let pi = 0; pi < 4; pi++) {
+          const gp = pads[pi];
+          if (!gp) continue;
+          gpMask |= 1 << pi;
+          let btns = 0;
+          const gBtns = gp.buttons || [];
+          const gAxes = gp.axes || [];
+          const isStandard = gp.mapping === "standard";
+          if (isStandard) {
+            for (let fi = 0; fi < 16; fi++) {
+              const bi = W3C_STD_BTN_FOR_FLETCH[fi];
+              if (bi < gBtns.length && gBtns[bi]?.pressed) btns |= 1 << fi;
+            }
+          } else {
+            const bl = Math.min(16, gBtns.length);
+            for (let bi = 0; bi < bl; bi++) {
+              if (gBtns[bi]?.pressed) btns |= 1 << bi;
+            }
           }
-        } else {
-          const bl = Math.min(16, gBtns.length);
-          for (let bi = 0; bi < bl; bi++) {
-            if (gBtns[bi]?.pressed) btns |= 1 << bi;
-          }
-        }
-        u32[18 + pi] = btns >>> 0;
-        const stickCount = Math.min(4, gAxes.length);
-        for (let ai = 0; ai < stickCount; ai++) {
-          const av = gAxes[ai];
-          f32[22 + pi * 6 + ai] = Number.isFinite(av) ? Math.max(-1, Math.min(1, av)) : 0;
-        }
-        const useBtnTriggers = isStandard;
-        if (useBtnTriggers) {
-          const ltRaw = gBtns[6] ? (typeof gBtns[6].value === "number" ? gBtns[6].value : (gBtns[6].pressed ? 1 : 0)) : 0;
-          const rtRaw = gBtns[7] ? (typeof gBtns[7].value === "number" ? gBtns[7].value : (gBtns[7].pressed ? 1 : 0)) : 0;
-          f32[22 + pi * 6 + 4] = Number.isFinite(ltRaw) ? Math.max(0, Math.min(1, ltRaw)) : 0;
-          f32[22 + pi * 6 + 5] = Number.isFinite(rtRaw) ? Math.max(0, Math.min(1, rtRaw)) : 0;
-        } else {
-          for (let ai = 4; ai < Math.min(6, gAxes.length); ai++) {
+          pktU32[p4 + 18 + pi] = btns >>> 0;
+          const stickCount = Math.min(4, gAxes.length);
+          for (let ai = 0; ai < stickCount; ai++) {
             const av = gAxes[ai];
-            f32[22 + pi * 6 + ai] = Number.isFinite(av) ? Math.max(-1, Math.min(1, av)) : 0;
+            pktF32[p4 + 22 + pi * 6 + ai] = Number.isFinite(av) ? Math.max(-1, Math.min(1, av)) : 0;
+          }
+          const useBtnTriggers = isStandard;
+          if (useBtnTriggers) {
+            const ltRaw = gBtns[6] ? (typeof gBtns[6].value === "number" ? gBtns[6].value : (gBtns[6].pressed ? 1 : 0)) : 0;
+            const rtRaw = gBtns[7] ? (typeof gBtns[7].value === "number" ? gBtns[7].value : (gBtns[7].pressed ? 1 : 0)) : 0;
+            pktF32[p4 + 22 + pi * 6 + 4] = Number.isFinite(ltRaw) ? Math.max(0, Math.min(1, ltRaw)) : 0;
+            pktF32[p4 + 22 + pi * 6 + 5] = Number.isFinite(rtRaw) ? Math.max(0, Math.min(1, rtRaw)) : 0;
+          } else {
+            for (let ai = 4; ai < Math.min(6, gAxes.length); ai++) {
+              const av = gAxes[ai];
+              pktF32[p4 + 22 + pi * 6 + ai] = Number.isFinite(av) ? Math.max(-1, Math.min(1, av)) : 0;
+            }
           }
         }
       }
-      u32[16] = (flags | ((gpMask & 1) !== 0 ? 8 : 0)) >>> 0;
-      u32[17] = gpMask >>> 0;
+      pktU32[p4 + 16] = (flags | ((gpMask & 1) !== 0 ? 8 : 0)) >>> 0;
+      pktU32[p4 + 17] = gpMask >>> 0;
       let ti = 0;
       for (const tp of inp.touches.values()) {
         if (ti >= 10) break;
-        i32[47 + ti] = tp.id | 0;
-        f32[57 + ti * 2] = Number.isFinite(tp.x) ? tp.x : 0;
-        f32[57 + ti * 2 + 1] = Number.isFinite(tp.y) ? tp.y : 0;
+        pktI32[p4 + 47 + ti] = tp.id | 0;
+        pktF32[p4 + 57 + ti * 2] = Number.isFinite(tp.x) ? tp.x : 0;
+        pktF32[p4 + 57 + ti * 2 + 1] = Number.isFinite(tp.y) ? tp.y : 0;
         ti += 1;
       }
-      u32[46] = ti >>> 0;
+      pktU32[p4 + 46] = ti >>> 0;
     },
     rebindCanvas(next) {
       if (!next || next === curCanvas) return;

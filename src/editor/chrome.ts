@@ -1999,6 +1999,12 @@ export class StudioChrome {
       clearTimeout(this._toastTimer);
       this._toastTimer = null;
     }
+    if (this._splitResizeRaf !== null) {
+      if (typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(this._splitResizeRaf);
+      }
+      this._splitResizeRaf = null;
+    }
     if (this._pendingRafIds.size > 0) {
       if (typeof cancelAnimationFrame === 'function') {
         for (const rafId of this._pendingRafIds) {
@@ -3545,7 +3551,7 @@ export class StudioChrome {
     this._redoBtn.setAttribute('aria-disabled', String(redoBlocked));
 
     if (this._historyCountEl) {
-      this._historyCountEl.textContent = String(this._store.getHistoryTimeline().length);
+      this._historyCountEl.textContent = String(this._store.undoStack.length + 1 + this._store.redoStack.length);
     }
     if (this._historyPopoverOpen) {
       this._renderHistoryPopover();
@@ -3589,14 +3595,14 @@ export class StudioChrome {
       document.activeElement !== null &&
       this._leftBody.contains(document.activeElement) &&
       document.activeElement.tagName === 'INPUT';
+    const nextLeftSig = this._computeLeftSig();
     if (this._leftTab === 'outline' && this._outlineListEl?.isConnected) {
-      this._lastLeftSig = this._computeLeftSig();
-      this._refreshOutlineList();
-    } else {
-      const nextLeftSig = this._computeLeftSig();
-      if (!searchFocused && nextLeftSig !== this._lastLeftSig) {
-        this._renderLeftRailBody();
+      if (nextLeftSig !== this._lastLeftSig) {
+        this._lastLeftSig = nextLeftSig;
+        this._refreshOutlineList();
       }
+    } else if (!searchFocused && nextLeftSig !== this._lastLeftSig) {
+      this._renderLeftRailBody();
     }
 
     if (this._activeModal === 'validator') {
@@ -3619,6 +3625,8 @@ export class StudioChrome {
     this._splitHandle.classList.add('dragging');
   };
 
+  private _splitResizeRaf: number | null = null;
+
   private _onSplitPointerMove = (e: PointerEvent): void => {
     if (!this._splitting) return;
     const rect = this._splitContainer.getBoundingClientRect();
@@ -3634,13 +3642,22 @@ export class StudioChrome {
       this._splitRatio = ratio;
       this._splitContainer.style.setProperty('--smw-split-pct', `${(ratio * 100).toFixed(2)}%`);
     }
-    window.dispatchEvent(new Event('resize'));
+    if (this._splitResizeRaf === null && typeof requestAnimationFrame === 'function') {
+      this._splitResizeRaf = requestAnimationFrame(() => {
+        this._splitResizeRaf = null;
+        window.dispatchEvent(new Event('resize'));
+      });
+    }
   };
 
   private _onSplitPointerUp = (): void => {
     if (!this._splitting) return;
     this._splitting = false;
     this._splitHandle.classList.remove('dragging');
+    if (this._splitResizeRaf !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this._splitResizeRaf);
+      this._splitResizeRaf = null;
+    }
     this._actions.onLayoutChange?.({ splitRatio: this._splitRatio });
     window.dispatchEvent(new Event('resize'));
   };

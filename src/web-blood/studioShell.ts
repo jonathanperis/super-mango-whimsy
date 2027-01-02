@@ -913,7 +913,7 @@ export async function bootBloodStudio(): Promise<void> {
     }
     const pushNow = () => {
       if (!controller) return;
-      controller.importLevelJson(JSON.stringify(store.level));
+      controller.importLevelJson(store.getSerializedLevel());
       const moodKey = store.level.defaultLighting ?? 'sunny';
       controller.setLightingMood(moodToIndex(store.level));
       lastSyncedLighting = moodKey;
@@ -1998,7 +1998,9 @@ export async function bootBloodStudio(): Promise<void> {
     }
     if (nextJson === lastSyncedLevelJson) return;
     lastSyncedLevelJson = nextJson;
-    clearCheck.syncLevel(s.level);
+    if (!s.isInTransaction) {
+      clearCheck.syncLevel(s.level);
+    }
 
     const nextUndoLen = s.undoStack.length;
     const nextRedoLen = s.redoStack.length;
@@ -2500,6 +2502,23 @@ export async function bootBloodStudio(): Promise<void> {
     chrome.openStartHub();
   }
 
+  let statsIdleTimer: ReturnType<typeof setTimeout> | null = null;
+  const schedulePlaytestStatsTick = () => {
+    if (disposed) return;
+    if (playing || gpuPerfOverlay?.isVisible()) {
+      if (statsIdleTimer !== null) {
+        clearTimeout(statsIdleTimer);
+        statsIdleTimer = null;
+      }
+      statsRaf = window.requestAnimationFrame(tickPlaytestStats);
+    } else if (statsIdleTimer === null) {
+      statsIdleTimer = setTimeout(() => {
+        statsIdleTimer = null;
+        if (!disposed) statsRaf = window.requestAnimationFrame(tickPlaytestStats);
+      }, 100);
+    }
+  };
+
   const tickPlaytestStats = () => {
     if (controller) {
       const s = controller.getHudSnapshot();
@@ -2574,7 +2593,7 @@ export async function bootBloodStudio(): Promise<void> {
           chrome.setEndlessRunnerState(deadRes.snapshot);
           if (deadRes.gameOver) {
             stopPlaytestCommon();
-            statsRaf = window.requestAnimationFrame(tickPlaytestStats);
+            schedulePlaytestStatsTick();
             return;
           }
         } else if (packRunner.isActive()) {
@@ -2582,7 +2601,7 @@ export async function bootBloodStudio(): Promise<void> {
           chrome.setPackRunnerState(deadRes.snapshot);
           if (deadRes.gameOver) {
             stopPlaytestCommon();
-            statsRaf = window.requestAnimationFrame(tickPlaytestStats);
+            schedulePlaytestStatsTick();
             return;
           }
         }
@@ -2685,9 +2704,9 @@ export async function bootBloodStudio(): Promise<void> {
       prevGoalReached = s.playtestGoalReached;
       }
     }
-    statsRaf = window.requestAnimationFrame(tickPlaytestStats);
+    schedulePlaytestStatsTick();
   };
-  statsRaf = window.requestAnimationFrame(tickPlaytestStats);
+  schedulePlaytestStatsTick();
 
   const get3dStats = (): Viewport3DStats => {
     const rStats = controller?.getRenderStats();
@@ -2940,6 +2959,10 @@ export async function bootBloodStudio(): Promise<void> {
     if (ev.persisted) return;
     disposed = true;
     window.cancelAnimationFrame(statsRaf);
+    if (statsIdleTimer !== null) {
+      clearTimeout(statsIdleTimer);
+      statsIdleTimer = null;
+    }
     window.removeEventListener('pagehide', onPageHide);
     window.removeEventListener('resize', onWindowResize);
     window.removeEventListener('keydown', onKeyDown);

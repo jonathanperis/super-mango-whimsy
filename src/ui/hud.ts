@@ -3134,7 +3134,7 @@ export class HudUI {
     }
   }
 
-  private _triggerAnim(el: HTMLElement | null | undefined, cls: string, coalesce = false): void {
+  private _triggerAnim(el: HTMLElement | null | undefined, cls: string, coalesce = true): void {
     if (!el) return;
     el.classList.remove(cls);
     if (coalesce && typeof requestAnimationFrame === 'function') {
@@ -3323,7 +3323,7 @@ export class HudUI {
 
   pulseHurt(): void {
     this._clearHurtFlash();
-    this._triggerAnim(this._leftPill, 'hurt');
+    this._triggerAnim(this._leftPill, 'hurt', false);
     this._hurtFlashTimer = setTimeout(() => {
       this._hurtFlashTimer = null;
       this._leftPill.classList.remove('hurt');
@@ -3365,9 +3365,8 @@ export class HudUI {
       'hud-toast--life',
       'toast-pop',
     );
-    this._toastEl.classList.add(`hud-toast--${variant}`);
-    void this._toastEl.offsetWidth;
-    this._toastEl.classList.add('visible', 'toast-pop');
+    this._toastEl.classList.add(`hud-toast--${variant}`, 'visible');
+    this._triggerAnim(this._toastEl, 'toast-pop', true);
     if (this._toastTimer) clearTimeout(this._toastTimer);
     this._toastTimer = setTimeout(() => {
       this._toastEl.classList.remove('visible', 'toast-pop');

@@ -1824,6 +1824,8 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
   let ext3dPalCount = 0;
   const c2dPool = [], byPassGl = [], rtDimsW = new Int32Array(128), rtDimsH = new Int32Array(128), rtPhys = new Uint8Array(128);
   const rtFlags = new Uint16Array(128), rtDepthKeep = new Uint8Array(128);
+  const physToExtSlice = new Int16Array(128);
+  const c3dLastFlip = new Map(), c3dLastEnv = new Map(), c3dLastExtOff = new Map();
   const clearVal = { r: 0, g: 0, b: 0, a: 1 }, scRectTmp = { x: 0, y: 0, w: 0, h: 0 };
   const writeQuad6 = (dst, o, x0, y0, x1, y1) => {
     dst[o]=x0; dst[o+1]=y0; dst[o+2]=0; dst[o+3]=0; dst[o+4]=x0; dst[o+5]=y1; dst[o+6]=0; dst[o+7]=1;
@@ -2354,7 +2356,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
         envArrC1.set(srcC1, 0);
       }
 
-      // Upload U3D, Env, and coalesced per-RT Ext3D UBOs once per frame.
+      // Upload U3D, Env, and compact per-active-3D-RT Ext3D UBOs once per frame.
       if (d.u3Count > 0) {
         const needU3 = d.u3Count * u3UboStride;
         if (needU3 > u3UboStaging.byteLength) u3UboStaging = new Uint8Array(needU3);
@@ -2363,24 +2365,36 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
           u3UboStaging.set(mv.u8.subarray(srcOff, srcOff + UNIFORMS_3D_BYTES), ui * u3UboStride);
         }
         glU3UboCap = ensureGlCap(glU3Ubo, gl.UNIFORM_BUFFER, glU3UboCap, needU3);
-        gl.bufferSubData(gl.UNIFORM_BUFFER, 0, u3UboStaging.subarray(0, needU3));
+        gl.bufferSubData(gl.UNIFORM_BUFFER, 0, u3UboStaging, 0, needU3);
       }
       envUboF32.set(envRaw, 0);
       envUboF32.set(envArrWithTex, envUboStride >>> 2);
       envUboF32.set(envArrC1, (envUboStride * 2) >>> 2);
       gl.bindBuffer(gl.UNIFORM_BUFFER, glEnvUbo);
       gl.bufferSubData(gl.UNIFORM_BUFFER, 0, envUboStaging);
+      physToExtSlice.fill(-1);
+      physToExtSlice[0] = 0;
+      let activeExtSlices = 1;
+      for (let i = 0; i < d3x.length; i++) {
+        const rt = d3x[i].targetRt & 0xFF;
+        if (rt > 0 && rt < 128) {
+          const phys = rtPhys[rt] || rt;
+          if (phys > 0 && phys < 128 && physToExtSlice[phys] < 0) {
+            physToExtSlice[phys] = activeExtSlices++;
+          }
+        }
+      }
       const extCount = ext3dPalCount > 0 ? ext3dPalCount : 1;
-      const needExtBytes = (1 + maxPhysSlot) * extCount * extUboStride;
+      const needExtBytes = activeExtSlices * extCount * extUboStride;
       if (needExtBytes > ext3dPerRtStaging.byteLength) {
         ext3dPerRtStaging = new Uint8Array(needExtBytes);
         ext3dPerRtF32 = new Float32Array(ext3dPerRtStaging.buffer);
       }
       const extSingleU8 = ext3dU8.subarray(0, M15_EXT3D_BYTES);
-      const fillExtSlice = (physIdx, vpW, vpH) => {
+      const fillExtSlice = (sliceIdx, vpW, vpH) => {
         for (let ei = 0; ei < extCount; ei++) {
           const srcU8 = ext3dPalCount > 0 ? ext3dPalU8.subarray(ei * M15_EXT3D_BYTES, (ei + 1) * M15_EXT3D_BYTES) : extSingleU8;
-          const off = (physIdx * extCount + ei) * extUboStride;
+          const off = (sliceIdx * extCount + ei) * extUboStride;
           ext3dPerRtStaging.set(srcU8, off);
           const fOff = off >>> 2;
           ext3dPerRtF32[fOff + 42] = vpW;
@@ -2390,38 +2404,40 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
       fillExtSlice(0, curW, curH);
       for (let i = 0; i < rtds.length; i++) {
         const rt = rtds[i];
-        if (rt.physSlot > 0 && rt.physSlot <= maxPhysSlot && rtDimsW[rt.passSlot] > 0) fillExtSlice(rt.physSlot, rt.width, rt.height);
+        const sliceIdx = (rt.physSlot > 0 && rt.physSlot <= maxPhysSlot && rtDimsW[rt.passSlot] > 0) ? physToExtSlice[rt.physSlot] : -1;
+        if (sliceIdx > 0) fillExtSlice(sliceIdx, rt.width, rt.height);
       }
       glExt3dUboCap = ensureGlCap(glExt3dUbo, gl.UNIFORM_BUFFER, glExt3dUboCap, needExtBytes);
-      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, ext3dPerRtStaging.subarray(0, needExtBytes));
+      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, ext3dPerRtStaging, 0, needExtBytes);
       gl.bindBuffer(gl.UNIFORM_BUFFER, null);
       const extOffFor = (rtSlot, d3i) => {
         const phys = rtSlot > 0 ? (rtPhys[rtSlot] || rtSlot) : 0;
+        const sliceIdx = (phys > 0 && phys < 128 && physToExtSlice[phys] >= 0) ? physToExtSlice[phys] : 0;
         const ei = (ext3dDrawIdx && d3i < ext3dDrawIdx.length && ext3dDrawIdx[d3i] < extCount) ? ext3dDrawIdx[d3i] : 0;
-        return (phys * extCount + ei) * extUboStride;
+        return (sliceIdx * extCount + ei) * extUboStride;
       };
 
       bindVao(null);
       gl.bindBuffer(gl.ARRAY_BUFFER, vb3);
       if (d.v3Count > 0) {
         vb3Cap = ensureGlCap(vb3, gl.ARRAY_BUFFER, vb3Cap, d.v3Count * 36);
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, mv.u8.subarray(s.v3.p, s.v3.p + d.v3Count * 36));
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, mv.u8, s.v3.p, d.v3Count * 36);
       }
       if (d.i3Count > 0) {
         ib3Cap = ensureGlCap(ib3, gl.ELEMENT_ARRAY_BUFFER, ib3Cap, d.i3Count * 4);
-        gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, mv.u8.subarray(s.i3.p, s.i3.p + d.i3Count * 4));
+        gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, mv.u8, s.i3.p, d.i3Count * 4);
       }
       if (ex.instCount > 0) {
         instCap = ensureGlCap(instBuf, gl.ARRAY_BUFFER, instCap, ex.instCount * 80);
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, mv.u8.subarray(s.inst.p, s.inst.p + ex.instCount * 80));
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, mv.u8, s.inst.p, ex.instCount * 80);
       }
       if (d.v2Count > 0) {
         vb2Cap = ensureGlCap(vb2, gl.ARRAY_BUFFER, vb2Cap, d.v2Count * 20);
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, mv.u8.subarray(s.v2.p, s.v2.p + d.v2Count * 20));
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, mv.u8, s.v2.p, d.v2Count * 20);
       }
       if (d.i2Count > 0) {
         ib2Cap = ensureGlCap(ib2, gl.ELEMENT_ARRAY_BUFFER, ib2Cap, d.i2Count * 4);
-        gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, mv.u8.subarray(s.i2.p, s.i2.p + d.i2Count * 4));
+        gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, mv.u8, s.i2.p, d.i2Count * 4);
       }
       if (pfxs.length * 24 > pfxVStaging.length) pfxVStaging = new Float32Array(pfxs.length * 24);
       for (let pi = 0; pi < pfxs.length; pi++) {
@@ -2430,7 +2446,7 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
       }
       if (pfxs.length > 0) {
         vbPfxCap = ensureGlCap(vbPfx, gl.ARRAY_BUFFER, vbPfxCap, pfxs.length * 24 * 4);
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, pfxVStaging.subarray(0, pfxs.length * 24));
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, pfxVStaging, 0, pfxs.length * 24);
       }
       const c2dCount = Math.floor(c2dDrawsStaging.byteLength / M15_C2D_DRAW_BYTES);
       let c2dLen = 0;
@@ -2533,11 +2549,17 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
       }
 
       resetGlState();
+      c3dLastFlip.clear();
+      c3dLastEnv.clear();
+      c3dLastExtOff.clear();
 
       // 1. Shadow depth FBO pass (single shadow map or 2-cascade side-by-side CSM atlas).
       if (ex.hasShadow && ex.shadowMapSize > 0) {
         ensureShadow(ex.shadowMapSize, ex.csmEnabled);
         resetGlState();
+      c3dLastFlip.clear();
+      c3dLastEnv.clear();
+      c3dLastExtOff.clear();
         setFbo(shadowFbo);
         gl.viewport(0, 0, ex.csmEnabled ? shadowSize * 2 : shadowSize, shadowSize);
         gs.vpW = ex.csmEnabled ? shadowSize * 2 : shadowSize; gs.vpH = shadowSize;
@@ -2567,25 +2589,24 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
             if (cEnt) {
               const sOff = cBase4 + (M15_C3D_HEADER_BYTES >>> 2);
               const pOff = sOff + (M15_C3D_SCENE_BYTES >>> 2);
-              const sf = c3dDrawsF32.subarray(sOff, pOff);
-              const pf = c3dDrawsF32.subarray(pOff, pOff + 256);
               const isInst = item.instanceCount > 0;
               if (isInst && !inRange(item.firstInstance, item.instanceCount, ex.instCount)) continue;
               const useSkinC3 = Boolean(isInst && shSkinned && cEnt.progShSkinInst && cEnt.locShSkinI);
               const loc = useSkinC3 ? cEnt.locShSkinI : (isInst ? cEnt.locShI : cEnt.locSh);
+              const activeProg = useSkinC3 ? cEnt.progShSkinInst : (isInst ? cEnt.progShInst : cEnt.progSh);
               setColorMask(false);
-              useProg(useSkinC3 ? cEnt.progShSkinInst : (isInst ? cEnt.progShInst : cEnt.progSh));
+              useProg(activeProg);
               for (let ai = 0; ai < 8; ai++) {
                 const rv = c3dDrawsU32[cBase4 + 2 + ai], raw = rv & 0xFFFFFF;
                 const aSf = raw !== 0 ? ((rv >>> 24) & 3) : 1;
                 bindTexUnit(2 + ai, raw !== 0 ? (texMap.get(raw) || whiteTex) : whiteTex, getGlSampler(aSf, raw !== 0 ? (texAnisoMap.get(raw) || 0) : 0, raw !== 0 && texHasMips.has(raw)));
               }
-              gl.uniform1f(loc.flip, 1.0);
-              gl.uniformMatrix4fv(loc.vp, false, shEnv.subarray(0, 16));
-              gl.uniformMatrix4fv(loc.model, false, sf.subarray(16, 32));
-              if (loc.cam) gl.uniform4fv(loc.cam, sf.subarray(48, 52));
-              if (loc.rig) gl.uniform4fv(loc.rig, sf.subarray(72, 120));
-              if (loc.params) gl.uniform4fv(loc.params, pf);
+              if (c3dLastFlip.get(activeProg) !== 1.0) { gl.uniform1f(loc.flip, 1.0); c3dLastFlip.set(activeProg, 1.0); }
+              gl.uniformMatrix4fv(loc.vp, false, shEnv, 0, 16);
+              gl.uniformMatrix4fv(loc.model, false, c3dDrawsF32, sOff + 16, 16);
+              if (loc.cam) gl.uniform4fv(loc.cam, c3dDrawsF32, sOff + 48, 4);
+              if (loc.rig) gl.uniform4fv(loc.rig, c3dDrawsF32, sOff + 72, 48);
+              if (loc.params) gl.uniform4fv(loc.params, c3dDrawsF32, pOff, 256);
               const tVao = isInst ? (gm ? gm.vao3Inst : vao3Inst) : (gm ? gm.vao3 : vao3);
               bindVao(tVao);
               if (isInst) bindInstBase(item.firstInstance, tVao);
@@ -2686,26 +2707,34 @@ export function createM15WebGl2Backend(canvas, width, height, opts = {}, shared)
               bindTexUnit(11, envTexGl, envSmpGl);
               const sOff = cBase4 + (M15_C3D_HEADER_BYTES >>> 2);
               const pOff = sOff + (M15_C3D_SCENE_BYTES >>> 2);
-              const sf = c3dDrawsF32.subarray(sOff, pOff);
-              const pf = c3dDrawsF32.subarray(pOff, pOff + 256);
               const isInst = item.instanceCount > 0;
               const useSkinC3 = Boolean(isInst && d3Skinned && cEnt.progSkinInst && cEnt.locSkinI);
               const loc = useSkinC3 ? cEnt.locSkinI : (isInst ? cEnt.locI : cEnt.loc);
-              useProg(useSkinC3 ? cEnt.progSkinInst : (isInst ? cEnt.progInst : cEnt.prog));
-              gl.uniform1f(loc.flip, flipY);
-              gl.uniformMatrix4fv(loc.vp, false, sf.subarray(0, 16));
-              gl.uniformMatrix4fv(loc.model, false, sf.subarray(16, 32));
-              gl.uniformMatrix4fv(loc.lvp, false, sf.subarray(32, 48));
-              gl.uniform4fv(loc.cam, sf.subarray(48, 52));
-              gl.uniform4fv(loc.ldir, sf.subarray(52, 56));
-              gl.uniform4fv(loc.lcol, sf.subarray(56, 60));
-              gl.uniform4fv(loc.fcol, sf.subarray(60, 64));
-              gl.uniform4fv(loc.fpar, sf.subarray(64, 68));
-              gl.uniform4fv(loc.epar, sf.subarray(68, 72));
-              if (loc.rig) gl.uniform4fv(loc.rig, sf.subarray(72, 120));
-              if (loc.params) gl.uniform4fv(loc.params, pf);
-              if (loc.env) gl.uniform4fv(loc.env, safeEnvGl ? envArrC3d : envRaw);
-              if (loc.ext) gl.uniform4fv(loc.ext, ext3dPerRtF32.subarray(extOff >>> 2, (extOff >>> 2) + 240));
+              const activeProg = useSkinC3 ? cEnt.progSkinInst : (isInst ? cEnt.progInst : cEnt.prog);
+              useProg(activeProg);
+              if (c3dLastFlip.get(activeProg) !== flipY) { gl.uniform1f(loc.flip, flipY); c3dLastFlip.set(activeProg, flipY); }
+              gl.uniformMatrix4fv(loc.vp, false, c3dDrawsF32, sOff, 16);
+              gl.uniformMatrix4fv(loc.model, false, c3dDrawsF32, sOff + 16, 16);
+              gl.uniformMatrix4fv(loc.lvp, false, c3dDrawsF32, sOff + 32, 16);
+              gl.uniform4fv(loc.cam, c3dDrawsF32, sOff + 48, 4);
+              gl.uniform4fv(loc.ldir, c3dDrawsF32, sOff + 52, 4);
+              gl.uniform4fv(loc.lcol, c3dDrawsF32, sOff + 56, 4);
+              gl.uniform4fv(loc.fcol, c3dDrawsF32, sOff + 60, 4);
+              gl.uniform4fv(loc.fpar, c3dDrawsF32, sOff + 64, 4);
+              gl.uniform4fv(loc.epar, c3dDrawsF32, sOff + 68, 4);
+              if (loc.rig) gl.uniform4fv(loc.rig, c3dDrawsF32, sOff + 72, 48);
+              if (loc.params) gl.uniform4fv(loc.params, c3dDrawsF32, pOff, 256);
+              if (loc.env) {
+                const envSrc = safeEnvGl ? envArrC3d : envRaw;
+                if (c3dLastEnv.get(activeProg) !== envSrc) {
+                  gl.uniform4fv(loc.env, envSrc);
+                  c3dLastEnv.set(activeProg, envSrc);
+                }
+              }
+              if (loc.ext && c3dLastExtOff.get(activeProg) !== extOff) {
+                gl.uniform4fv(loc.ext, ext3dPerRtF32, extOff >>> 2, 240);
+                c3dLastExtOff.set(activeProg, extOff);
+              }
               const tVao = isInst ? (gm ? gm.vao3Inst : vao3Inst) : (gm ? gm.vao3 : vao3);
               bindVao(tVao);
               if (isInst) bindInstBase(item.firstInstance, tVao);

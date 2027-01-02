@@ -67,7 +67,7 @@ import {
 import { shouldRegisterServiceWorker } from '../platform/bridge';
 import { GpuPerfOverlay } from './gpuProfiler';
 import { resolveLevelBiomeId } from '../themes/registry';
-import { HudUI, type CampaignWorldTabInfo, type DrawerTabId, type TouchMode } from '../ui/hud';
+import type { HudUI, CampaignWorldTabInfo, DrawerTabId, TouchMode } from '../ui/hud';
 import { createThemeColorSync } from '../ui/themeColorSync';
 import { formatEnemyStompPopup, projectWorldToScreenWithCamera } from './shellHelpers';
 import { buildStudioCarryOverHref, parseBloodLaunchParams } from './urlParams';
@@ -120,12 +120,12 @@ const MAX_C2D_SRC = 524288;
 const MAX_TANG_DESCS = 256;
 const MAX_TANG_FLOATS = 524288;
 const MAX_MESH_DESCS = 256;
-const MAX_MESH_VERTS = 196608;
-const MAX_MESH_INDICES = 786432;
+const MAX_MESH_VERTS = 65536;
+const MAX_MESH_INDICES = 262144;
 const MAX_COMP_TEX_DESCS = 64;
 const MAX_COMP_TEX_DESCS_CAP = 512;
 const MAX_LEVEL_URL_BYTES = 524288;
-const INIT_COMP_TEX_BYTES = 16 * 1024 * 1024;
+const INIT_COMP_TEX_BYTES = 2 * 1024 * 1024;
 const INIT_SKIN_DESCS = 64;
 const INIT_SKIN_VERTS = 16384;
 const INIT_SKIN_PALS = 32;
@@ -512,8 +512,8 @@ function getFirstConnectedGamepad(): Gamepad | null {
   return getConnectedGamepads()[0] ?? null;
 }
 
-function getPrimaryConnectedGamepadName(): string | null {
-  const gp = getFirstConnectedGamepad();
+function getPrimaryConnectedGamepadName(pads?: Gamepad[]): string | null {
+  const gp = pads ? (pads[0] ?? null) : getFirstConnectedGamepad();
   if (!gp) return null;
   return gp.id?.trim() || 'Controller';
 }
@@ -1267,7 +1267,6 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let tcView = new Uint32Array(cachedMemBuf, tcBlk.p, 4);
     let hudF32View = new Float32Array(cachedMemBuf, hudF32Blk.p, 28);
     let hudU32View = new Uint32Array(cachedMemBuf, hudU32Blk.p, 28);
-    let pktU32View = new Uint32Array(cachedMemBuf, inpBlk.p, WEB_INPUT_PACKET_EX_BYTES >>> 2);
     let mcntView = new Uint32Array(cachedMemBuf, mcntBlk.p, 4);
     let skinCntView = new Uint32Array(cachedMemBuf, skinCntBlk.p, 4);
     const ensureMemViews = () => {
@@ -1280,7 +1279,6 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       tcView = new Uint32Array(buf, tcBlk.p, 4);
       hudF32View = new Float32Array(buf, hudF32Blk.p, 28);
       hudU32View = new Uint32Array(buf, hudU32Blk.p, 28);
-      pktU32View = new Uint32Array(buf, inpBlk.p, WEB_INPUT_PACKET_EX_BYTES >>> 2);
       mcntView = new Uint32Array(buf, mcntBlk.p, 4);
       skinCntView = new Uint32Array(buf, skinCntBlk.p, 4);
     };
@@ -1582,10 +1580,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       }
     }
 
-    // Studio loads extra models in background so editing tools have all entities ready.
+    // Studio loads extra models in background; non-active biomes lazy-load on switch.
     if (opts.startInStudio) {
       void ensureExtraModels();
-      void Promise.all([1, 2, 3, 4, 5, 6].map((bi) => ensureBiomeTextures(bi)));
     }
 
     if (shotParam === 'mid_valley') {
@@ -1878,10 +1875,14 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       lastGoalLockedToastMs = 0;
       clearWorldPopups();
     };
+    let controlsHintHidden = false;
+    const hideControlsHintOnce = () => {
+      if (controlsHintHidden || !hudRoot) return;
+      controlsHintHidden = true;
+      hudRoot.querySelector('.controls-hint')?.classList.add('hidden');
+    };
     const dismissWelcomeOnce = () => {
-      if (hudRoot) {
-        hudRoot.querySelector('.controls-hint')?.classList.add('hidden');
-      }
+      hideControlsHintOnce();
       if (welcomeDismissed || !hudUi) return;
       welcomeDismissed = true;
       hudUi.dismissWelcome();
@@ -1997,8 +1998,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       };
     };
 
-    const syncConnectedControllerName = () => {
-      const nextName = getPrimaryConnectedGamepadName();
+    const syncConnectedControllerName = (pads?: Gamepad[]) => {
+      const nextName = getPrimaryConnectedGamepadName(pads);
       if (nextName === lastConnectedControllerName) return;
       lastConnectedControllerName = nextName;
       hudUi?.setConnectedControllerName(nextName);
@@ -2106,20 +2107,28 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       return false;
     };
 
+    const EXTRA_JUMP_KEYS: readonly string[] = ['KeyZ', 'KeyK'];
+    const EXTRA_RUN_KEYS: readonly string[] = ['KeyX', 'KeyJ'];
+    const EMPTY_EXTRA_KEYS: readonly string[] = [];
     const isKbdActionDown = (physKeys: Set<string>, action: InputAction): boolean => {
       const boundCode = controlBindings.keys[action];
+      if (physKeys.has(boundCode)) return true;
       const fallbacks = FIXED_FALLBACK_KEYS[action];
+      for (let i = 0; i < fallbacks.length; i += 1) {
+        const fc = fallbacks[i];
+        if (!boundCodes.has(fc) && physKeys.has(fc)) return true;
+      }
       const extraKeys =
         action === 'jump' && boundCode === DEFAULT_CONTROL_BINDINGS.keys.jump
-          ? ['KeyZ', 'KeyK']
+          ? EXTRA_JUMP_KEYS
           : action === 'run' && boundCode === DEFAULT_CONTROL_BINDINGS.keys.run
-            ? ['KeyX', 'KeyJ']
-            : [];
-      return (
-        physKeys.has(boundCode) ||
-        fallbacks.some((fc) => !boundCodes.has(fc) && physKeys.has(fc)) ||
-        extraKeys.some((ec) => !boundCodes.has(ec) && physKeys.has(ec))
-      );
+            ? EXTRA_RUN_KEYS
+            : EMPTY_EXTRA_KEYS;
+      for (let i = 0; i < extraKeys.length; i += 1) {
+        const ec = extraKeys[i];
+        if (!boundCodes.has(ec) && physKeys.has(ec)) return true;
+      }
+      return false;
     };
 
     const armReleaseLatch = () => {
@@ -2196,6 +2205,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     }
 
     if (hudRoot) {
+      const { HudUI } = await import('../ui/hud');
       hudUi = new HudUI(hudRoot, {
         suppressWelcome: Boolean(shotParam || requestedStage || requestedLevel || requestedPack),
         isShotMode: Boolean(shotParam),
@@ -3103,6 +3113,13 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         frameWaiters.push(tick);
       });
 
+    let lastFrameWorkMs = 0;
+    const ext3dCopy = new Uint8Array(M15_EXT3D_BYTES);
+    let c3dDrawsCopy = new Uint8Array(0);
+    let c2dDrawsCopy = new Uint8Array(0);
+    let lastC3dDescs: ReturnType<typeof readM15Shader3DDescs> = [];
+    let lastC2dDescs: ReturnType<typeof readM15Shader2DDescs> = [];
+
     const stepFrame = (rafNow?: number) => {
       if (disposed || !scratch || !exportsObj) return;
       const now = typeof rafNow === 'number' && Number.isFinite(rafNow) ? rafNow : performance.now();
@@ -3112,7 +3129,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
       if (firstFrameDone && drsEnabled && !qa.paused && !resizing && !fallbackInFlight && rawDt > 0 && rawDt <= 0.12) {
         const lockQuality = qualityManuallySet || !mobileDevice;
-        const drsRes = drsGovernor.update(rawDt * 1000, now, lockQuality);
+        const drsRes = drsGovernor.update(rawDt * 1000, now, lockQuality, lastFrameWorkMs);
         if (drsRes.stepDownQuality && currentSettings.quality !== 'balanced') {
           const nextQ: GameSettings['quality'] =
             currentSettings.quality === 'cinematic'
@@ -3160,7 +3177,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           touchActive.jump = ti.jump;
           touchActive.run = ti.run;
           const pads = getConnectedGamepads();
-          syncConnectedControllerName();
+          syncConnectedControllerName(pads);
           const padPauseNow = pads.some((gp) => isPadButtonDown(gp, 9));
           if (padPauseNow && !prevPadPause) {
             effKeys.add('Escape');
@@ -3200,12 +3217,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           inputCtrl.state.keys = effKeys;
           inputCtrl.state.pressed = effPressed;
           try {
-            inputCtrl.writePacketEx(e.memory, inpBlk.p, 0, 1);
-            // Clear repolled native gamepad packet words so only remapped HUD gamepad bindings reach Wasm.
-            ensureMemViews();
-            pktU32View[16] = (pktU32View[16] & ~8) >>> 0;
-            pktU32View[17] = 0;
-            pktU32View.fill(0, 18, 46);
+            inputCtrl.writePacketEx(e.memory, inpBlk.p, 0, 1, true);
           } finally {
             physPressed.clear();
             inputCtrl.state.keys = physKeys;
@@ -3217,11 +3229,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           inputCtrl.state.keys = emptyKeySet;
           inputCtrl.state.pressed = emptyKeySet;
           try {
-            inputCtrl.writePacketEx(e.memory, inpBlk.p, 0, 1);
-            ensureMemViews();
-            pktU32View[16] = (pktU32View[16] & ~8) >>> 0;
-            pktU32View[17] = 0;
-            pktU32View.fill(0, 18, 46);
+            inputCtrl.writePacketEx(e.memory, inpBlk.p, 0, 1, true);
           } finally {
             physPressed.clear();
             inputCtrl.state.keys = physKeys;
@@ -3301,7 +3309,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
               new Uint32Array(e.memory.buffer, d3ExtIdxBlk.p, d3ExCount),
             );
           } else if (hasExt3d) {
-            renderer.setExt3D(readM15Ext3D(e.memory, ext3Blk.p));
+            renderer.setExt3D(readM15Ext3D(e.memory, ext3Blk.p, ext3dCopy));
           }
           ensureMemViews();
           const ehdr = ehdr0View;
@@ -3309,31 +3317,48 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             const descCount = ehdr[10];
             const drawCount = ehdr[11];
             const srcBytesLen = ehdr[12];
-            const descs = readM15Shader3DDescs(e.memory, c3dDescBlk.p, descCount);
-            let needSrc = false;
-            for (let i = 0; i < descs.length; i += 1) {
-              const d = descs[i];
-              let found = false;
-              for (let j = 0; j < knownC3dCount; j += 1) {
-                if (knownC3dSlots[j] === d.slot && knownC3dGens[j] === d.gen) {
-                  found = true;
+            let descsSame = descCount === knownC3dCount && lastC3dDescs.length === descCount;
+            if (descsSame && descCount > 0) {
+              const rawU = new Uint32Array(e.memory.buffer, c3dDescBlk.p, descCount * 10);
+              for (let i = 0; i < descCount; i += 1) {
+                if (rawU[i * 10] !== knownC3dSlots[i] || rawU[i * 10 + 1] !== knownC3dGens[i]) {
+                  descsSame = false;
                   break;
                 }
               }
-              if (!found) {
-                needSrc = true;
-                break;
+            }
+            let descs = lastC3dDescs;
+            let srcBytes = emptyU8;
+            if (!descsSame) {
+              descs = readM15Shader3DDescs(e.memory, c3dDescBlk.p, descCount);
+              let needSrc = false;
+              for (let i = 0; i < descs.length; i += 1) {
+                const d = descs[i];
+                let found = false;
+                for (let j = 0; j < knownC3dCount; j += 1) {
+                  if (knownC3dSlots[j] === d.slot && knownC3dGens[j] === d.gen) {
+                    found = true;
+                    break;
+                  }
+                }
+                if (!found) {
+                  needSrc = true;
+                  break;
+                }
               }
+              srcBytes = needSrc
+                ? new Uint8Array(e.memory.buffer, c3dSrcBlk.p, srcBytesLen).slice()
+                : emptyU8;
+              for (let i = 0; i < descs.length; i += 1) {
+                knownC3dSlots[i] = descs[i].slot;
+                knownC3dGens[i] = descs[i].gen;
+              }
+              knownC3dCount = descs.length;
+              lastC3dDescs = descs;
             }
-            const srcBytes = needSrc
-              ? new Uint8Array(e.memory.buffer, c3dSrcBlk.p, srcBytesLen).slice()
-              : emptyU8;
-            for (let i = 0; i < descs.length; i += 1) {
-              knownC3dSlots[i] = descs[i].slot;
-              knownC3dGens[i] = descs[i].gen;
-            }
-            knownC3dCount = descs.length;
-            const drawBytes = readM15Shader3DDraws(e.memory, c3dDrawBlk.p, drawCount);
+            const needC3dBytes = drawCount * 1552;
+            if (needC3dBytes > c3dDrawsCopy.byteLength) c3dDrawsCopy = new Uint8Array(needC3dBytes);
+            const drawBytes = readM15Shader3DDraws(e.memory, c3dDrawBlk.p, drawCount, c3dDrawsCopy);
             renderer.syncShaders3D(descs, srcBytes, drawBytes);
           } else if (!reportedC3dOverflow && (ehdr[10] > 0 || ehdr[12] > MAX_C3D_SRC)) {
             reportedC3dOverflow = true;
@@ -3345,31 +3370,48 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             const descCount = ehdr[14] & 0xFFFF;
             const drawCount = ehdr[14] >>> 16;
             const srcBytesLen = ehdr[15];
-            const descs = readM15Shader2DDescs(e.memory, c2dDescBlk.p, descCount);
-            let needSrc = false;
-            for (let i = 0; i < descs.length; i += 1) {
-              const d = descs[i];
-              let found = false;
-              for (let j = 0; j < knownC2dCount; j += 1) {
-                if (knownC2dSlots[j] === d.slot && knownC2dGens[j] === d.gen) {
-                  found = true;
+            let descsSame = descCount === knownC2dCount && lastC2dDescs.length === descCount;
+            if (descsSame && descCount > 0) {
+              const rawU = new Uint32Array(e.memory.buffer, c2dDescBlk.p, descCount * 8);
+              for (let i = 0; i < descCount; i += 1) {
+                if (rawU[i * 8] !== knownC2dSlots[i] || rawU[i * 8 + 1] !== knownC2dGens[i]) {
+                  descsSame = false;
                   break;
                 }
               }
-              if (!found) {
-                needSrc = true;
-                break;
+            }
+            let descs = lastC2dDescs;
+            let srcBytes = emptyU8;
+            if (!descsSame) {
+              descs = readM15Shader2DDescs(e.memory, c2dDescBlk.p, descCount);
+              let needSrc = false;
+              for (let i = 0; i < descs.length; i += 1) {
+                const d = descs[i];
+                let found = false;
+                for (let j = 0; j < knownC2dCount; j += 1) {
+                  if (knownC2dSlots[j] === d.slot && knownC2dGens[j] === d.gen) {
+                    found = true;
+                    break;
+                  }
+                }
+                if (!found) {
+                  needSrc = true;
+                  break;
+                }
               }
+              srcBytes = needSrc
+                ? new Uint8Array(e.memory.buffer, c2dSrcBlk.p, srcBytesLen).slice()
+                : emptyU8;
+              for (let i = 0; i < descs.length; i += 1) {
+                knownC2dSlots[i] = descs[i].slot;
+                knownC2dGens[i] = descs[i].gen;
+              }
+              knownC2dCount = descs.length;
+              lastC2dDescs = descs;
             }
-            const srcBytes = needSrc
-              ? new Uint8Array(e.memory.buffer, c2dSrcBlk.p, srcBytesLen).slice()
-              : emptyU8;
-            for (let i = 0; i < descs.length; i += 1) {
-              knownC2dSlots[i] = descs[i].slot;
-              knownC2dGens[i] = descs[i].gen;
-            }
-            knownC2dCount = descs.length;
-            const drawBytes = readM15Shader2DDraws(e.memory, c2dDrawBlk.p, drawCount);
+            const needC2dBytes = drawCount * 368;
+            if (needC2dBytes > c2dDrawsCopy.byteLength) c2dDrawsCopy = new Uint8Array(needC2dBytes);
+            const drawBytes = readM15Shader2DDraws(e.memory, c2dDrawBlk.p, drawCount, c2dDrawsCopy);
             renderer.syncShaders2D(descs, srcBytes, drawBytes);
           } else if (!reportedC2dOverflow && ((ehdr[14] & 0xFFFF) > 0 || ehdr[15] > MAX_C2D_SRC)) {
             reportedC2dOverflow = true;
@@ -3456,7 +3498,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           audio.setSawProximity(loopsSilenced ? 0 : hSnap.sawIntensity, hSnap.sawPan);
           audio.setPaused(qa.paused);
           audio.setUnderwater(inWater);
-          if (!qa.inStudio) void audio.setBiome(biome);
+          if (!qa.inStudio && audio.needsBiomeSync(biome)) void audio.setBiome(biome);
           audio.setDynamicMix(
             Math.min(1, Math.abs(hSnap.playerVx) / 4.5),
             hSnap.starPowerSec > 0,
@@ -3530,8 +3572,8 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             if (!welcomeDismissed && (Math.abs(hSnap.playerXPx - startPlayerXPx) > 3.0 || hSnap.victory || hSnap.gameOver || hSnap.paused)) {
               dismissWelcomeOnce();
             }
-            if (!qa.inStudio && hudRoot && ((welcomeDismissed && hSnap.timerSec > 4.5) || hSnap.wonderActive)) {
-              hudRoot.querySelector('.controls-hint')?.classList.add('hidden');
+            if (!qa.inStudio && !controlsHintHidden && ((welcomeDismissed && hSnap.timerSec > 4.5) || hSnap.wonderActive)) {
+              hideControlsHintOnce();
             }
             if (!activeCustomLevel && hSnap.activeWorld > 0 && hSnap.activePhase > 0 && (hSnap.activeWorld !== prevHudWorld || hSnap.activePhase !== prevHudPhase)) {
               prevHudWorld = hSnap.activeWorld;
@@ -3983,6 +4025,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           }
 
           const frameMs = performance.now() - t0;
+          lastFrameWorkMs = frameMs;
           if (frameTimesCount === 60) {
             frameTimesSum -= frameTimesBuf[frameTimesIdx];
           } else {

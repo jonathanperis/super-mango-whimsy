@@ -159,17 +159,17 @@ export interface WebInputController {
     gamepads: Array<Gamepad | null>;
   };
   pollGamepads: () => Array<Gamepad | null>;
-  writePacketEx: (memory: WebAssembly.Memory, ptr: number, flags?: number, backingScale?: number) => void;
+  writePacketEx: (memory: WebAssembly.Memory, ptr: number, flags?: number, backingScale?: number, skipGamepads?: boolean) => void;
   dispose: () => void;
 }
 
 export function allocM15Scratch(exports: Record<string, unknown>, limitsOverride?: Partial<M15Limits> | null): M15Scratch;
 export function freeM15Scratch(exports: Record<string, unknown>, scratch: M15Scratch): void;
-export function readM15Ext3D(memory: WebAssembly.Memory, ptr: number): Uint8Array;
+export function readM15Ext3D(memory: WebAssembly.Memory, ptr: number, dst?: Uint8Array | null): Uint8Array;
 export function readM15Shader3DDescs(memory: WebAssembly.Memory, ptr: number, count: number): M15Shader3DDesc[];
-export function readM15Shader3DDraws(memory: WebAssembly.Memory, ptr: number, count: number): Uint8Array;
+export function readM15Shader3DDraws(memory: WebAssembly.Memory, ptr: number, count: number, dst?: Uint8Array | null): Uint8Array;
 export function readM15Shader2DDescs(memory: WebAssembly.Memory, ptr: number, count: number): M15Shader2DDesc[];
-export function readM15Shader2DDraws(memory: WebAssembly.Memory, ptr: number, count: number): Uint8Array;
+export function readM15Shader2DDraws(memory: WebAssembly.Memory, ptr: number, count: number, dst?: Uint8Array | null): Uint8Array;
 export function readM15TangentMeshDescs(memory: WebAssembly.Memory, ptr: number, count: number): M15TangentMeshDesc[];
 export function readM15SkinMeshDescs(memory: WebAssembly.Memory, ptr: number, count: number): M15SkinMeshDesc[];
 export function readM15SkinBindings(memory: WebAssembly.Memory, ptr: number, count: number): M15SkinBinding[];
