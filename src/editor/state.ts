@@ -1520,6 +1520,10 @@ export class EditorStore {
     return findEntityRefByUid(this.level, uid);
   }
 
+  get isInTransaction(): boolean {
+    return this._txSnapshot !== null;
+  }
+
   private _mutate(fn: () => void, label = 'Edit Course'): void {
     if (this._creatorLocked) return;
     const before = this._txSnapshot === null ? this._getSerializedLevel() : null;
@@ -1528,8 +1532,8 @@ export class EditorStore {
     this.levelVersion += 1;
     this._cachedLevelJson = null;
     this._sanitizeSelection();
-    this.analytics = computeCourseAnalytics(this.level);
     if (this._txSnapshot === null) {
+      this.analytics = computeCourseAnalytics(this.level);
       this.validation = this._evaluateValidation();
     }
     if (before !== null) {
@@ -1597,6 +1601,7 @@ export class EditorStore {
     this._txSnapshot = null;
     this._txPrevMeta = null;
     this._txPendingLabel = null;
+    this.analytics = computeCourseAnalytics(this.level);
     this.validation = this._evaluateValidation();
     this._notify();
   }

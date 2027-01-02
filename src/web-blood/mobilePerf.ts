@@ -132,12 +132,16 @@ export class BloodDrsGovernor {
   private _warmupLeft: number;
   private _graceLeft = 0;
   private _slowWindowStreak = 0;
+  private _fastWorkWindowStreak = 0;
   private _lastAdjustMs = -Infinity;
   private _emaMs = 16.67;
   private _windowFrames = 0;
   private _windowSumMs = 0;
+  private _windowWorkSumMs = 0;
+  private _windowWorkCount = 0;
   private _slowPinnedFrames = 0;
   private _slowPinnedSumMs = 0;
+  private readonly _result: DrsUpdateResult = { scale: 1.0, changed: false, stepDownQuality: false };
 
   constructor(opts?: {
     minScale?: number;
@@ -166,42 +170,65 @@ export class BloodDrsGovernor {
     this._warmupLeft = this.warmupFrames;
     this._graceLeft = 0;
     this._slowWindowStreak = 0;
+    this._fastWorkWindowStreak = 0;
     this._lastAdjustMs = -Infinity;
     this._emaMs = 16.67;
     this._windowFrames = 0;
     this._windowSumMs = 0;
+    this._windowWorkSumMs = 0;
+    this._windowWorkCount = 0;
     this._slowPinnedFrames = 0;
     this._slowPinnedSumMs = 0;
   }
 
-  update(rawDtMs: number, nowMs: number, qualityLocked: boolean): DrsUpdateResult {
+  private _ret(changed: boolean, stepDownQuality: boolean): DrsUpdateResult {
+    this._result.scale = this._scale;
+    this._result.changed = changed;
+    this._result.stepDownQuality = stepDownQuality;
+    return this._result;
+  }
+
+  update(rawDtMs: number, nowMs: number, qualityLocked: boolean, workMs?: number): DrsUpdateResult {
     if (!Number.isFinite(rawDtMs) || rawDtMs <= 0 || rawDtMs > 120) {
-      return { scale: this._scale, changed: false, stepDownQuality: false };
+      return this._ret(false, false);
     }
     if (this._warmupLeft > 0) {
       this._warmupLeft -= 1;
       if (this._warmupLeft === 0) {
         this._lastAdjustMs = nowMs;
       }
-      return { scale: this._scale, changed: false, stepDownQuality: false };
+      return this._ret(false, false);
     }
     if (this._graceLeft > 0) {
       this._graceLeft -= 1;
-      return { scale: this._scale, changed: false, stepDownQuality: false };
+      return this._ret(false, false);
     }
     this._emaMs = this._emaMs * 0.88 + rawDtMs * 0.12;
     this._windowFrames += 1;
     this._windowSumMs += rawDtMs;
+    if (workMs !== undefined && Number.isFinite(workMs) && workMs >= 0 && workMs <= 120) {
+      this._windowWorkSumMs += workMs;
+      this._windowWorkCount += 1;
+    }
 
     let changed = false;
     if (this._windowFrames >= 12) {
       const avgMs = this._windowSumMs / this._windowFrames;
+      const avgWorkMs = this._windowWorkCount > 0 ? this._windowWorkSumMs / this._windowWorkCount : Number.NaN;
       this._windowFrames = 0;
       this._windowSumMs = 0;
+      this._windowWorkSumMs = 0;
+      this._windowWorkCount = 0;
       if (avgMs > 18.0) {
         this._slowWindowStreak += 1;
+        this._fastWorkWindowStreak = 0;
       } else {
         this._slowWindowStreak = 0;
+        if (avgMs <= 16.95 && avgWorkMs < 11.5) {
+          this._fastWorkWindowStreak += 1;
+        } else {
+          this._fastWorkWindowStreak = 0;
+        }
       }
       if (nowMs - this._lastAdjustMs >= this.minAdjustIntervalMs) {
         if (this._slowWindowStreak >= 2 && this._scale > this.minScale + 1e-4) {
@@ -212,9 +239,13 @@ export class BloodDrsGovernor {
             this._lastAdjustMs = nowMs;
             this._graceLeft = this.postResizeGraceFrames;
             this._slowWindowStreak = 0;
+            this._fastWorkWindowStreak = 0;
             this._emaMs = 16.67;
           }
-        } else if (avgMs < 13.5 && this._emaMs < 14.5 && this._scale < this.maxScale - 1e-4) {
+        } else if (
+          this._scale < this.maxScale - 1e-4 &&
+          ((avgMs < 13.5 && this._emaMs < 14.5) || (avgMs <= 16.95 && this._fastWorkWindowStreak >= 3))
+        ) {
           const next = Math.min(this.maxScale, Math.round((this._scale + this.step) * 100) / 100);
           if (Math.abs(next - this._scale) >= 1e-4) {
             this._scale = next;
@@ -222,6 +253,7 @@ export class BloodDrsGovernor {
             this._lastAdjustMs = nowMs;
             this._graceLeft = this.postResizeGraceFrames;
             this._slowWindowStreak = 0;
+            this._fastWorkWindowStreak = 0;
             this._emaMs = 16.67;
           }
         }
@@ -245,6 +277,6 @@ export class BloodDrsGovernor {
       this._slowPinnedSumMs = 0;
     }
 
-    return { scale: this._scale, changed, stepDownQuality };
+    return this._ret(changed, stepDownQuality);
   }
 }

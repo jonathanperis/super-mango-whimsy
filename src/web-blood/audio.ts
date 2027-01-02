@@ -786,6 +786,14 @@ export class BloodWebAudio {
     }
   }
 
+  needsBiomeSync(biomeIdx: number): boolean {
+    const idx = clamp(biomeIdx | 0, 0, 6);
+    if (!this.unlocked || !this.ctx || !this.masterGain || this.muted || this.ctx.state !== 'running') {
+      return !this.disposed && this.pendingAutoBiome !== idx;
+    }
+    return this.activeBiome !== idx && this.loadingBiome !== idx;
+  }
+
   async setBiome(biomeIdx: number): Promise<void> {
     const idx = clamp(biomeIdx | 0, 0, 6);
     if (!this.unlocked || !this.ctx || !this.masterGain || this.muted || this.ctx.state !== 'running') {

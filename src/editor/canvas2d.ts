@@ -1259,15 +1259,25 @@ export class BlueprintCanvas {
     this._hoverInRuler = false;
     this._hoverBookmarkSlot = null;
 
+    const prevHoverRx = this._lastHoverRx;
+    const prevHoverRy = this._lastHoverRy;
+    const prevHandle = this._hoverHandle;
+    const prevRef = this._hoverRef;
+    const rx = Math.round(world.x);
+    const ry = Math.round(world.y);
     const handle = this._hitTestActiveHandles(world.x, world.y);
     const hit = handle ? null : this._hitTestEntities(world.x, world.y, false);
     this._hoverHandle = handle;
     this._hoverRef = hit;
+    this._lastHoverRx = rx;
+    this._lastHoverRy = ry;
 
-    this.opts.onHoverWorld?.(Math.round(world.x), Math.round(world.y), hit);
-
-    this._updateCursor();
-    this._requestRender();
+    const sameHit = prevRef === hit || (prevRef !== null && hit !== null && prevRef.kind === hit.kind && prevRef.index === hit.index);
+    if (rx !== prevHoverRx || ry !== prevHoverRy || handle !== prevHandle || !sameHit) {
+      this.opts.onHoverWorld?.(rx, ry, hit);
+      this._updateCursor();
+      this._requestRender();
+    }
   }
 
   private _updateActiveDrag(e: PointerEvent, world: Point2D): void {
@@ -1783,6 +1793,10 @@ export class BlueprintCanvas {
     }
   }
 
+  private _lastHoverRx = Number.NaN;
+  private _lastHoverRy = Number.NaN;
+  private _lastPulseRenderTs = 0;
+
   private _onFrame(ts: number): void {
     this._rafId = null;
     if (this._disposed) return;
@@ -1798,12 +1812,13 @@ export class BlueprintCanvas {
     const pulseActive =
       this.store.layerVisible.validation &&
       this.store.validation.issues.some((i) => i.severity === 'error' || i.severity === 'warning');
-    if (pulseActive) {
+    if (pulseActive && (this._lastPulseRenderTs === 0 || ts - this._lastPulseRenderTs >= 166)) {
       this._dirty = true;
     }
 
     if (this._dirty) {
       this._dirty = false;
+      if (pulseActive) this._lastPulseRenderTs = ts;
       this._renderNow(ts);
     }
 
@@ -1811,6 +1826,7 @@ export class BlueprintCanvas {
       this._scheduleFrame();
     } else {
       this._lastFrameTs = 0;
+      this._lastPulseRenderTs = 0;
     }
   }
 

@@ -1571,12 +1571,16 @@ export function createM15WebGpuPipelines(device, mods, layouts) {
   };
   const dynPipe3Cache = new Map();
   const getDynPipe3 = (fmt, depthFmt, hasInst, blendIdx, dt, dnw, cm, isSkinned = false, isVlit = false) => {
-    const key = `${fmt}:${depthFmt}:${hasInst ? 1 : 0}:${blendIdx}:${dt}:${dnw}:${cm}:${isSkinned ? 1 : 0}:${isVlit ? 1 : 0}`;
-    let p = dynPipe3Cache.get(key);
+    let byDepth = dynPipe3Cache.get(fmt);
+    if (!byDepth) { byDepth = new Map(); dynPipe3Cache.set(fmt, byDepth); }
+    let byInt = byDepth.get(depthFmt);
+    if (!byInt) { byInt = new Map(); byDepth.set(depthFmt, byInt); }
+    const bi = (blendIdx >= 0 && blendIdx < 7) ? blendIdx : 0;
+    const key = (hasInst ? 1 : 0) | (bi << 1) | ((dt & 3) << 4) | ((dnw & 1) << 6) | ((cm & 3) << 7) | (isSkinned ? 512 : 0) | (isVlit ? 1024 : 0);
+    let p = byInt.get(key);
     if (!p) {
       const entryPt = isSkinned ? "vs_3d_skin_inst" : (hasInst ? "vs_3d_inst" : "vs_3d");
       const bufs = isSkinned ? [v3Layout, instLayout, skinLayout] : (hasInst ? [v3Layout, instLayout] : [v3Layout]);
-      const bi = (blendIdx >= 0 && blendIdx < 7) ? blendIdx : 0;
       p = device.createRenderPipeline({
         layout: isSkinned ? dynSkinPipe3Layout : dynPipe3Layout,
         vertex: { module: mod3, entryPoint: entryPt, buffers: bufs },
@@ -1584,7 +1588,7 @@ export function createM15WebGpuPipelines(device, mods, layouts) {
         primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: gpuCullModes[cm] || "none" },
         depthStencil: { format: depthFmt, depthWriteEnabled: !dnw, depthCompare: gpuDepthCmps[dt] || "less" },
       });
-      dynPipe3Cache.set(key, p);
+      byInt.set(key, p);
     }
     return p;
   };
@@ -1746,8 +1750,14 @@ export function createM15CustomShaderPipes(device, layouts, caches) {
     const entry = c3dShaderCache.get(skey);
     if (!entry) return null;
     const useSkin = Boolean(isSkinned && entry.hasSkin);
-    const key = `${skey}:${fmt}:${depthFmt}:${hasInst ? 1 : 0}:${blendIdx}:${dt}:${dnw}:${cm}:${useSkin ? 1 : 0}`;
-    let p = c3dDynPipeCache.get(key);
+    const bi = (blendIdx >= 0 && blendIdx < 7) ? blendIdx : 0;
+    if (!entry.dynByFmt) entry.dynByFmt = new Map();
+    let byDepth = entry.dynByFmt.get(fmt);
+    if (!byDepth) { byDepth = new Map(); entry.dynByFmt.set(fmt, byDepth); }
+    let byInt = byDepth.get(depthFmt);
+    if (!byInt) { byInt = new Map(); byDepth.set(depthFmt, byInt); }
+    const key = (hasInst ? 1 : 0) | (bi << 1) | ((dt & 3) << 4) | ((dnw & 1) << 6) | ((cm & 3) << 7) | (useSkin ? 512 : 0);
+    let p = byInt.get(key);
     if (!p) {
       const bufs = useSkin
         ? (entry.usesTangent ? [v3Layout, instLayout, tangLayout, skinLayout] : [v3Layout, instLayout, skinLayout])
@@ -1755,7 +1765,6 @@ export function createM15CustomShaderPipes(device, layouts, caches) {
           ? (entry.usesTangent ? [v3Layout, instLayout, tangLayout] : [v3Layout, instLayout])
           : (entry.usesTangent ? [v3Layout, tangLayout] : [v3Layout]);
       const entryPt = useSkin ? "vs_c3d_skin_inst" : (hasInst ? "vs_c3d_inst" : "vs_c3d");
-      const bi = (blendIdx >= 0 && blendIdx < 7) ? blendIdx : 0;
       p = device.createRenderPipeline({
         layout: useSkin ? c3dSkinPipeLayout : c3dPipeLayout,
         vertex: { module: entry.mod, entryPoint: entryPt, buffers: bufs },
@@ -1763,8 +1772,11 @@ export function createM15CustomShaderPipes(device, layouts, caches) {
         primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: gpuCullModes[cm] || "none" },
         depthStencil: { format: depthFmt, depthWriteEnabled: !dnw, depthCompare: gpuDepthCmps[dt] || "less" },
       });
-      c3dDynPipeCache.set(key, p);
-      if (entry.dynKeys) entry.dynKeys.push(key);
+      byInt.set(key, p);
+      if (c3dDynPipeCache && entry.dynKeys) {
+        c3dDynPipeCache.set(key, p);
+        entry.dynKeys.push(key);
+      }
     }
     return p;
   };
@@ -1772,8 +1784,9 @@ export function createM15CustomShaderPipes(device, layouts, caches) {
     const skey = shaderCacheKey(slot, gen);
     const entry = c3dShaderCache.get(skey);
     if (!entry) return null;
-    const pkey = `${fmt}:${depthFmt}`;
-    let holder = entry.pipes.get(pkey);
+    let byDepth = entry.pipes.get(fmt);
+    if (!byDepth) { byDepth = new Map(); entry.pipes.set(fmt, byDepth); }
+    let holder = byDepth.get(depthFmt);
     if (!holder) {
       holder = {
         usesTangent: entry.usesTangent,
@@ -1782,7 +1795,7 @@ export function createM15CustomShaderPipes(device, layouts, caches) {
         getPInst: (bi) => getC3dDynPipe(slot, gen, fmt, depthFmt, true, (bi >= 0 && bi < 7) ? bi : 0, 0, 0, 0, false),
         getPSkinInst: (bi) => entry.hasSkin ? getC3dDynPipe(slot, gen, fmt, depthFmt, true, (bi >= 0 && bi < 7) ? bi : 0, 0, 0, 0, true) : null,
       };
-      entry.pipes.set(pkey, holder);
+      byDepth.set(depthFmt, holder);
     }
     return holder;
   };
@@ -1792,8 +1805,13 @@ export function createM15CustomShaderPipes(device, layouts, caches) {
     if (!entry) return null;
     const bi = (blendIdx >= 0 && blendIdx < 7) ? blendIdx : 0;
     const sm = stMode >= 0 ? ((stMode >= 1 && stMode <= 4) ? stMode : 0) : -1;
-    const pkey = `${fmt}:${bi}:${sm}:${depthOnlyFmt || ""}`;
-    let p = entry.pipes.get(pkey);
+    const dKey = depthOnlyFmt || "";
+    let byDepth = entry.pipes.get(fmt);
+    if (!byDepth) { byDepth = new Map(); entry.pipes.set(fmt, byDepth); }
+    let byInt = byDepth.get(dKey);
+    if (!byInt) { byInt = new Map(); byDepth.set(dKey, byInt); }
+    const pkey = bi | ((sm + 1) << 3);
+    let p = byInt.get(pkey);
     if (!p) {
       const desc = {
         layout: c2dPipeLayout,
@@ -1804,7 +1822,7 @@ export function createM15CustomShaderPipes(device, layouts, caches) {
       if (sm >= 0) desc.depthStencil = webgpuDepthStencil2d(sm);
       else if (depthOnlyFmt) desc.depthStencil = { format: depthOnlyFmt, depthWriteEnabled: false, depthCompare: "always" };
       p = device.createRenderPipeline(desc);
-      entry.pipes.set(pkey, p);
+      byInt.set(pkey, p);
     }
     return p;
   };

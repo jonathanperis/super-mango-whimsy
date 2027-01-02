@@ -200,24 +200,29 @@ export function createThemeColorSync(opts: ThemeColorSyncOptions = {}): ThemeCol
     }, Math.max(0, Math.ceil(delayMs)));
   };
 
+  let lastRawHex: string | null = null;
   const sync = (hex: string, options?: { force?: boolean; nowMs?: number }): boolean => {
     if (disposed || !doc) return false;
+    const force = Boolean(options?.force);
+    if (!force && hex === lastRawHex) return false;
     const norm = normalizeHex6(hex);
     if (!norm) return false;
-    const force = Boolean(options?.force);
     const now =
       options && typeof options.nowMs === 'number' && Number.isFinite(options.nowMs)
         ? options.nowMs
         : nowFallback();
 
     if (norm === lastAppliedHex) {
+      lastRawHex = hex;
       pendingHex = null;
       clearPendingTimer();
       return false;
     }
 
     if (force) {
-      return applyHex(norm, now);
+      const applied = applyHex(norm, now);
+      if (applied) lastRawHex = hex;
+      return applied;
     }
 
     const elapsed = now - lastWriteMs;
@@ -239,7 +244,9 @@ export function createThemeColorSync(opts: ThemeColorSyncOptions = {}): ThemeCol
       return false;
     }
 
-    return applyHex(norm, now);
+    const applied = applyHex(norm, now);
+    if (applied) lastRawHex = hex;
+    return applied;
   };
 
   const dispose = (): void => {
