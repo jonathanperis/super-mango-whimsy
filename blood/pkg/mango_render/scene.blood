@@ -145,11 +145,13 @@ pub struct RenderScratch {
     pub insts_c: Vec<fletch_3d.Instance3D>
     pub insts_d: Vec<fletch_3d.Instance3D>
     pub insts_e: Vec<fletch_3d.Instance3D>
+    pub insts_f: Vec<fletch_3d.Instance3D>
+    pub insts_g: Vec<fletch_3d.Instance3D>
     pub part_insts: Vec<fletch_3d.Instance3D>
 }
 
 pub fn RenderScratch.new() -> RenderScratch {
-    RenderScratch { insts_a: [], insts_b: [], insts_c: [], insts_d: [], insts_e: [], part_insts: [] }
+    RenderScratch { insts_a: [], insts_b: [], insts_c: [], insts_d: [], insts_e: [], insts_f: [], insts_g: [], part_insts: [] }
 }
 
 pub struct ResolvedAssetHandles {
@@ -1663,8 +1665,18 @@ priv fn render_frame_core(
         let hi = cam_x + 8.5f32
         let skip_secondary_sh = r.config.shadow_map_size <= 768u32 || r.config.msaa_samples >= 4u32
         fletch_3d.begin_shadow_pass_3d(csm.cascade0)
-        fletch_3d.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
-        fletch_3d.draw_mesh_gpu(r.terrain.cliff_mesh_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+        for ci in 0..r.terrain.turf_chunks.len() {
+            let ch = r.terrain.turf_chunks[ci]
+            if ch.max_x >= lo && ch.min_x <= hi && !ch.gpu.is_none() {
+                fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+            }
+        }
+        for ci in 0..r.terrain.cliff_shadow_chunks.len() {
+            let ch = r.terrain.cliff_shadow_chunks[ci]
+            if ch.max_x >= lo && ch.min_x <= hi && !ch.gpu.is_none() {
+                fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+            }
+        }
         if !skip_secondary_sh && should_cast_opaque_kit_shadow(r.stage.biome) {
             for ci in 0..r.kit.opaque_chunks.len() {
                 let ch = r.kit.opaque_chunks[ci]

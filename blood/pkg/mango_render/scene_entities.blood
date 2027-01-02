@@ -12,11 +12,11 @@ priv fn scene_climb_span_px(y_px: f32, step_px: f32, tile_h_px: f32, tile_count:
     (y_px, bot)
 }
 
-priv fn draw_bridge_rope_seg(
-    mesh: fletch_core.GpuMeshId,
+priv fn push_bridge_rope_seg(
+    mut insts: Vec<fletch_3d.Instance3D>,
     p0: math.Vec3,
     p1: math.Vec3,
-) needs { fletch_3d.Draw3D } {
+) {
     let dx = p1.x - p0.x
     let dy = p1.y - p0.y
     let len = std.f32.sqrt(dx * dx + dy * dy)
@@ -28,7 +28,7 @@ priv fn draw_bridge_rope_seg(
         math.Quat.from_axis_angle(math.Vec3.Z, ang),
         mid,
     )
-    fletch_3d.draw_mesh_gpu(mesh, m, fletch_core.TextureId.NONE, fletch_core.WHITE)
+    insts.push(fletch_3d.Instance3D.from_transform(m, fletch_core.WHITE))
 }
 
 priv fn collect_arch_instances(stage: view StageVisualData, lo: f32, hi: f32, mut insts: Vec<fletch_3d.Instance3D>) {
@@ -760,13 +760,15 @@ priv fn draw_stage_entities(
         }
     }
 
-    // Wooden creek bridges + posts + anchor brackets + spinning waterwheel (culled)
+    // Wooden creek bridges + posts + anchor brackets + spinning waterwheel + instanced ropes (culled)
     if r.handles.m_bridge_plank is .Some(bpid) {
         r.scratch.insts_a.clear()
         r.scratch.insts_b.clear()
         r.scratch.insts_c.clear()
         r.scratch.insts_d.clear()
         r.scratch.insts_e.clear()
+        r.scratch.insts_f.clear()
+        r.scratch.insts_g.clear()
         for bi in 0..r.stage.bridges.len() {
             let br = r.stage.bridges[bi]
             let x_l = mango_core.wx(br.x_px.to_f64()).to_f32()
@@ -795,13 +797,6 @@ priv fn draw_stage_entities(
                     let has_rope = !r.kit.bridge_rope_gpu.is_none()
                     let has_low_rope = !r.shared_kit.bridge_low_rope_gpu.is_none()
                     let rope_on = (has_rope || has_low_rope) && (has_br_live || !use_live || !mp_found || mp_active)
-                    if rope_on {
-                        fletch_3d.set_material_3d(fletch_3d.Material3D {
-                            albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.88f32, specular: 0.06f32,
-                            emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
-                        })
-                        reset_procedural_material_state()
-                    }
                     let prev_f = math.Vec3.new(x_l + 0.04f32, base_y + 0.42f32, PILLAR_TOP_Z + 0.32f32)
                     let prev_b = math.Vec3.new(x_l + 0.04f32, base_y + 0.42f32, PILLAR_TOP_Z - 0.32f32)
                     let prev_lf = math.Vec3.new(x_l + 0.04f32, base_y + 0.19f32, PILLAR_TOP_Z + 0.32f32)
@@ -841,15 +836,15 @@ priv fn draw_stage_entities(
                             let cur_f = math.Vec3.new(px, ry, PILLAR_TOP_Z + 0.34f32)
                             let cur_b = math.Vec3.new(px, ry, PILLAR_TOP_Z - 0.34f32)
                             if has_rope {
-                                draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_f, cur_f)
-                                draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_b, cur_b)
+                                push_bridge_rope_seg(mut r.scratch.insts_f, prev_f, cur_f)
+                                push_bridge_rope_seg(mut r.scratch.insts_f, prev_b, cur_b)
                             }
                             if has_low_rope {
                                 let lry = rope_y + 0.09f32 + cat_lift * 0.50f32
                                 let cur_lf = math.Vec3.new(px, lry, PILLAR_TOP_Z + 0.34f32)
                                 let cur_lb = math.Vec3.new(px, lry, PILLAR_TOP_Z - 0.34f32)
-                                draw_bridge_rope_seg(r.shared_kit.bridge_low_rope_gpu, prev_lf, cur_lf)
-                                draw_bridge_rope_seg(r.shared_kit.bridge_low_rope_gpu, prev_lb, cur_lb)
+                                push_bridge_rope_seg(mut r.scratch.insts_g, prev_lf, cur_lf)
+                                push_bridge_rope_seg(mut r.scratch.insts_g, prev_lb, cur_lb)
                                 prev_lf = cur_lf
                                 prev_lb = cur_lb
                             }
@@ -859,12 +854,12 @@ priv fn draw_stage_entities(
                     }
                     if rope_on {
                         if has_rope {
-                            draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_f, math.Vec3.new(x_r - 0.04f32, base_y + 0.42f32, PILLAR_TOP_Z + 0.32f32))
-                            draw_bridge_rope_seg(r.kit.bridge_rope_gpu, prev_b, math.Vec3.new(x_r - 0.04f32, base_y + 0.42f32, PILLAR_TOP_Z - 0.32f32))
+                            push_bridge_rope_seg(mut r.scratch.insts_f, prev_f, math.Vec3.new(x_r - 0.04f32, base_y + 0.42f32, PILLAR_TOP_Z + 0.32f32))
+                            push_bridge_rope_seg(mut r.scratch.insts_f, prev_b, math.Vec3.new(x_r - 0.04f32, base_y + 0.42f32, PILLAR_TOP_Z - 0.32f32))
                         }
                         if has_low_rope {
-                            draw_bridge_rope_seg(r.shared_kit.bridge_low_rope_gpu, prev_lf, math.Vec3.new(x_r - 0.04f32, base_y + 0.19f32, PILLAR_TOP_Z + 0.32f32))
-                            draw_bridge_rope_seg(r.shared_kit.bridge_low_rope_gpu, prev_lb, math.Vec3.new(x_r - 0.04f32, base_y + 0.19f32, PILLAR_TOP_Z - 0.32f32))
+                            push_bridge_rope_seg(mut r.scratch.insts_g, prev_lf, math.Vec3.new(x_r - 0.04f32, base_y + 0.19f32, PILLAR_TOP_Z + 0.32f32))
+                            push_bridge_rope_seg(mut r.scratch.insts_g, prev_lb, math.Vec3.new(x_r - 0.04f32, base_y + 0.19f32, PILLAR_TOP_Z - 0.32f32))
                         }
                     }
                 }
@@ -889,6 +884,19 @@ priv fn draw_stage_entities(
                     let wrot = math.Quat.from_axis_angle(math.Vec3.Y, 0.12f32).mul(math.Quat.from_axis_angle(math.Vec3.Z, -time_sec * 0.85f32))
                     r.scratch.insts_e.push(fletch_3d.Instance3D.from_transform(math.Mat4.from_scale_rotation_translation(math.Vec3.splat(0.96f32), wrot, math.Vec3.new(wx_wheel, wy_wheel, -2.02f32)), fletch_core.Rgba.rgb(228u8, 174u8, 118u8)))
                 }
+            }
+        }
+        if r.scratch.insts_f.len() > 0u64 || r.scratch.insts_g.len() > 0u64 {
+            fletch_3d.set_material_3d(fletch_3d.Material3D {
+                albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.88f32, specular: 0.06f32,
+                emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
+            })
+            reset_procedural_material_state()
+            if r.scratch.insts_f.len() > 0u64 && !r.kit.bridge_rope_gpu.is_none() {
+                fletch_3d.draw_mesh_gpu_instanced(r.kit.bridge_rope_gpu, r.scratch.insts_f, fletch_core.TextureId.NONE)
+            }
+            if r.scratch.insts_g.len() > 0u64 && !r.shared_kit.bridge_low_rope_gpu.is_none() {
+                fletch_3d.draw_mesh_gpu_instanced(r.shared_kit.bridge_low_rope_gpu, r.scratch.insts_g, fletch_core.TextureId.NONE)
             }
         }
         if r.scratch.insts_a.len() > 0u64 {
