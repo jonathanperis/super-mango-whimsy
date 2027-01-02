@@ -567,9 +567,27 @@ async function main() {
         await sleep(200);
       }
       if (!aboutReady) throw new Error(`${label} did not reach window.__ABOUT_READY__`);
+      const brokenImages = await evalJs(
+        cdp,
+        `(async () => {
+          const imgs = Array.from(document.querySelectorAll('img'));
+          for (const img of imgs) { img.loading = 'eager'; }
+          await Promise.all(imgs.map((img) => {
+            if (img.complete) return Promise.resolve();
+            return new Promise((res) => {
+              img.addEventListener('load', res, { once: true });
+              img.addEventListener('error', res, { once: true });
+              setTimeout(res, 5000);
+            });
+          }));
+          return imgs.filter((img) => !img.complete || img.naturalWidth === 0).map((img) => img.getAttribute('src'));
+        })()`,
+        true,
+      );
       await collectCsp();
       const threeHits = bucket.requestedUrls.filter((u) => /vendor-three|engine-shaders/i.test(u));
       const ok =
+        brokenImages.length === 0 &&
         threeHits.length === 0 &&
         bucket.consoleErrors.length === 0 &&
         bucket.pageErrors.length === 0 &&
@@ -578,6 +596,7 @@ async function main() {
       return {
         ok,
         aboutReady,
+        brokenImages,
         threeRequests: threeHits,
         consoleErrors: [...bucket.consoleErrors],
         pageErrors: [...bucket.pageErrors],

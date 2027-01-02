@@ -141,4 +141,18 @@ describe('Wave 50b — 60Hz DRS recovery, zero-copy bridge, input & Studio speed
     expect(shellSrc).toContain('const INIT_COMP_TEX_BYTES = 2 * 1024 * 1024;');
     expect(shellSrc).toContain('const MAX_MESH_VERTS = 65536;');
   });
+
+  test('vite.config.ts unusedWebTextures never prunes any texture swatch referenced by about/index.html', () => {
+    const aboutHtml = readFileSync(resolve(ROOT, 'about/index.html'), 'utf8');
+    const viteSrc = readFileSync(resolve(ROOT, 'vite.config.ts'), 'utf8');
+    const pruneMatch = viteSrc.match(/const unusedWebTextures = \[([\s\S]*?)\];/);
+    expect(pruneMatch).toBeTruthy();
+    const prunedBlock = pruneMatch![1]!;
+    const refs = [...aboutHtml.matchAll(/src="\.\.\/(textures\/[^"]+)"/g)].map((m) => m[1]!);
+    expect(refs.length).toBeGreaterThanOrEqual(5);
+    for (const rel of refs) {
+      expect(prunedBlock).not.toContain(`'${rel}'`);
+      expect(readFileSync(resolve(ROOT, 'public', rel)).byteLength).toBeGreaterThan(0);
+    }
+  });
 });
