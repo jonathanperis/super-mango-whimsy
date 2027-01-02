@@ -4400,4 +4400,52 @@ test "wave50c_zero_alloc_lights_dirty_interaction_and_dummy_fw" {
     }
 }
 
+test "wave50d_terrain_x_chunks_shadow_filter_and_shader_targets" {
+    // 1. All 7 custom 3D shaders (including discard; in grass_shells & z-gated POM/water/backdrop)
+    //    must parse and emit non-empty code for all 5 GPU targets (WGSL/MSL/GLSL450/GLSL300/HLSL50).
+    let rep = verify_all_shaders_5_targets()
+    assert rep.all_ok
+    assert rep.shaders_parsed == 7u32
+    assert rep.targets_emitted == 35u32
+
+    // 2. Multi-screen terrain splits into X-culled chunks + foreground-only cliff shadow chunks,
+    //    preserves legacy first-chunk handles, and unloads cleanly without double-free.
+    provide { fletch.Headless.Software(64u32, 36u32) } {
+        let terr = build_stage_terrain_gpu(4u32, [620.0f32], [], palette_for_biome(.SunpetalMeadow))
+        assert terr.turf_chunks.len() >= 3u64
+        assert terr.cliff_shadow_chunks.len() >= 3u64
+        assert terr.cliff_rear_chunks.len() >= 3u64
+        assert terr.water_chunks.len() >= 2u64
+        assert terr.grass_shell_chunks.len() >= 3u64
+        assert !terr.turf_mesh_gpu.is_none()
+        assert !terr.cliff_mesh_gpu.is_none()
+        assert !terr.water_mesh_gpu.is_none()
+        assert !terr.grass_shells_gpu.is_none()
+        for ci in 0..terr.turf_chunks.len() {
+            assert terr.turf_chunks[ci].max_x >= terr.turf_chunks[ci].min_x
+            assert !terr.turf_chunks[ci].gpu.is_none()
+        }
+        terr.unload()
+        assert terr.turf_chunks.len() == 0u64
+        assert terr.cliff_shadow_chunks.len() == 0u64
+        assert terr.cliff_rear_chunks.len() == 0u64
+        assert terr.water_chunks.len() == 0u64
+        assert terr.grass_shell_chunks.len() == 0u64
+        assert terr.turf_mesh_gpu.is_none()
+
+        // 3. Full renderer frame with compiled shaders (2D adaptive DoF + fused AgX + instanced bridge ropes).
+        let cfg = RenderPipelineConfig.software_320x180()
+        cfg.width = 64u32
+        cfg.height = 36u32
+        let r = DioramaRenderer.create(cfg, builtin_stage_1_1_visual())
+        assert r.shaders.loaded_count == 10u32
+        let bank = AssetBank.new()
+        bank.populate_procedural_fallbacks()
+        r.render_frame(mut bank, 4.35f32, 160.0, 220.0, 0.5f32, 0.0f32)
+        r.unload()
+        bank.unload()
+    }
+}
+
+
 

@@ -40,11 +40,17 @@ fn compute_clay_water_mask(wp: vec3f, max_y: f32, x_in: f32, x_out: f32, y_in: f
 
 fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let n = normalize(normal);
-  let iuv = clamp((wpos.xz - params.interact_origin.xy) / max(params.interact_origin.zw, vec2f(1.0)), vec2f(0.0), vec2f(1.0));
-  let interact = sample_aux(0, iuv);
   let detail_n = sample_aux(1, uv * 1.65);
-  let h_sample = sample_aux(2, uv * 1.25);
-  let h_off = (h_sample.x - 0.5) * params.pom_depth;
+  var interact_z = 0.0;
+  var h_off = 0.0;
+  if (wpos.z > -2.2) {
+    let iuv = clamp((wpos.xz - params.interact_origin.xy) / max(params.interact_origin.zw, vec2f(1.0)), vec2f(0.0), vec2f(1.0));
+    interact_z = sample_aux(0, iuv).z;
+    if (params.pom_depth > 0.001) {
+      let h_sample = sample_aux(2, uv * 1.25);
+      h_off = (h_sample.x - 0.5) * params.pom_depth;
+    }
+  }
 
   let sw = wpos.y + h_off + 0.20 * sin(wpos.x * 0.58 + wpos.z * 0.45) + 0.08 * cos(wpos.x * 1.32 - wpos.z * 0.55);
   let band_a = 0.5 + 0.5 * sin(sw * 2.65 + 0.25 * sin(wpos.x * 0.42));
@@ -69,7 +75,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let alb = vec3f(raw_alb.r + g_excess * 0.22 * is_warm_bark, raw_alb.g - g_excess * 0.68 * is_warm_bark, raw_alb.b);
   let vc_c = max(color.xyz, vec3f(0.0));
   let vc_lin = vc_c * vc_c * (vec3f(0.4310) + sqrt(vc_c) * 0.7470 - vc_c * 0.1780);
-  var base = alb * strata_tint * mix(vec3f(1.0), vc_lin, 0.45) * (0.94 + 0.06 * interact.z);
+  var base = alb * strata_tint * mix(vec3f(1.0), vc_lin, 0.45) * (0.94 + 0.06 * interact_z);
 
   let scallop_drop = 0.66 + 0.06 * sin(wpos.x * 11.4 + 0.4) + 0.03 * cos(wpos.x * 5.2);
   let under_lip = smoothstep(scallop_drop, 0.96, wpos.y) * (1.0 - smoothstep(0.985, 1.035, wpos.y));
@@ -145,13 +151,14 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     crystal_glow = params.seam_glow_color.xyz * crystal_seam * 0.22;
   }
 
-  let cam_d = length(u3d.camera_pos.xyz - wpos);
+  let to_cam = u3d.camera_pos.xyz - wpos;
+  let cam_d = length(to_cam);
   let micro_fade = 1.0 - smoothstep(14.0, 26.0, cam_d);
   let eff_ns = params.norm_strength * mix(0.68, 1.0, micro_fade);
   let ts_n = normalize(vec3f((detail_n.xy * 2.0 - vec2f(1.0)) * eff_ns, max(detail_n.z * 2.0 - 1.0, 0.45)));
   let perturbed = normalize(tangent_to_world(ts_n) + n * 0.0001);
   let l = normalize(u3d.light_dir.xyz);
-  let v = normalize(u3d.camera_pos.xyz - wpos);
+  let v = to_cam / max(cam_d, 0.0001);
   let wrap = clamp((dot(perturbed, l) + 0.34) / 1.34, 0.0, 1.0);
   let sh_off = mix(0.014, 0.12, 1.0 - clamp(dot(n, l), 0.0, 1.0));
   let sh = sample_shadow(wpos + n * sh_off);
@@ -376,10 +383,13 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   }
   let l = normalize(u3d.light_dir.xyz);
   let v = normalize(u3d.camera_pos.xyz - wpos);
-  let alb = sample_albedo(uv).xyz;
+  let is_wool_bd = params.backdrop_mode > 0.5 && params.backdrop_mode < 2.5;
+  var alb = vec3f(1.0);
+  if (!is_wool_bd && params.tex_mix > 0.01) {
+    alb = sample_albedo(uv).xyz;
+  }
   let col_c = max(color.xyz, vec3f(0.0));
   let col_lin = col_c * col_c * (vec3f(0.4310) + sqrt(col_c) * 0.7470 - col_c * 0.1780);
-  let is_wool_bd = params.backdrop_mode > 0.5 && params.backdrop_mode < 2.5;
   let raw_base = col_lin * mix(vec3f(1.0), alb, select(params.tex_mix, 0.0, is_wool_bd));
   var styled_base = raw_base;
   if (params.backdrop_mode > 0.5 && params.backdrop_mode < 1.5) {
@@ -755,8 +765,6 @@ fn displace_normal(pos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec3f 
 
 fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
   let n = normalize(normal);
-  let v = normalize(u3d.camera_pos.xyz - wpos);
-  let l = normalize(u3d.light_dir.xyz);
   let t = u3d.camera_pos.w * params.wave_speed;
   let wm = clamp(params.wonder_mix, 0.0, 1.0);
   let is_front = smoothstep(0.25, 0.85, n.z);
@@ -895,6 +903,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     bank_v = bank_v * mix(0.96, 0.78, 1.0 - smoothstep(-18.0, -2.0, wpos.z));
     var out_w = bank_v;
     if (v_water_mask > 0.001) {
+      let v = normalize(u3d.camera_pos.xyz - wpos);
       let flow_x = wpos.x * 1.65 - t * 0.65;
       let r1 = sin(flow_x * 2.2 + wpos.z * 3.1 + sin(wpos.z * 1.8 - t * 0.45));
       let r2 = cos(flow_x * 3.4 - wpos.z * 2.6 + t * 0.72);
@@ -928,6 +937,8 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
     return vec4f(mix(out_w, u3d.fog_color.xyz, far_haze_v * 0.56), far_alpha_v);
   }
 
+  let v = normalize(u3d.camera_pos.xyz - wpos);
+  let l = normalize(u3d.light_dir.xyz);
   if (params.fluid_mode >= 0.5 && params.fluid_mode < 1.5) {
     let fall_y = flow_arc * 1.32 + t * 0.95;
     let w_a = mix(
@@ -1279,7 +1290,7 @@ fn shade_3d(wpos: vec3f, normal: vec3f, uv: vec2f, color: vec4f) -> vec4f {
 
   let pile_sdf = eff_tuft_h - shell_t * 0.72;
   let alpha = smoothstep(-0.12, 0.14, pile_sdf) * mix(0.88, 0.62, shell_t) * rim_fade;
-  if (alpha <= 0.008) { return vec4f(0.0, 0.0, 0.0, 0.0); }
+  if (alpha <= 0.008) { discard; }
 
   let depth_lift = mix(vec3f(0.72, 0.82, 0.70), vec3f(1.20, 1.24, 0.88), smoothstep(0.20, 1.0, shell_t));
   let wm = clamp(params.wonder_mix, 0.0, 1.0);
@@ -1450,8 +1461,13 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
     return vec4f(clamp(c0.rgb, vec3f(0.0), vec3f(65504.0)), c0.a);
   }
   let inv_res = vec2f(1.0 / max(frame.resolution.x, 1.0), 1.0 / max(frame.resolution.y, 1.0));
+  let dz0 = z0 - params.focus_dist;
+  let raw_coc = eval_coc(z0, params.focus_dist, params.near_range, params.far_range);
+  let coc0 = select(raw_coc, smoothstep(0.16, 0.72, raw_coc), dz0 >= 0.0);
+  let rad_px = coc0 * params.max_blur_px;
+  let skip_ao_bokeh = params.max_blur_px > 0.01 && coc0 > 0.55;
   var ao_mul = 1.0;
-  if (z0 < 18.2 && (params.ssao_strength > 0.001 || params.contact_strength > 0.001)) {
+  if (!skip_ao_bokeh && z0 < 18.2 && (params.ssao_strength > 0.001 || params.contact_strength > 0.001)) {
     let tx = params.ssao_radius_px * inv_res.x;
     let ty = params.ssao_radius_px * inv_res.y;
     var occ = dof_ao_tap(d0, sample_depth(clamp(uv + vec2f(tx, 0.0), vec2f(0.0), vec2f(1.0))), params.ssao_bias);
@@ -1471,14 +1487,7 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
     let ao_fade = 1.0 - smoothstep(15.2, 18.2, z0);
     ao_mul = mix(1.0, ao * csh, ao_fade);
   }
-  if (params.max_blur_px <= 0.01) {
-    return vec4f(clamp(c0.rgb * ao_mul, vec3f(0.0), vec3f(65504.0)), c0.a);
-  }
-  let dz0 = z0 - params.focus_dist;
-  let raw_coc = eval_coc(z0, params.focus_dist, params.near_range, params.far_range);
-  let coc0 = select(raw_coc, smoothstep(0.16, 0.72, raw_coc), dz0 >= 0.0);
-  let rad_px = coc0 * params.max_blur_px;
-  if (coc0 <= 0.015 || rad_px <= 0.45) {
+  if (params.max_blur_px <= 0.01 || coc0 <= 0.015 || rad_px <= 0.45) {
     return vec4f(clamp(c0.rgb * ao_mul, vec3f(0.0), vec3f(65504.0)), c0.a);
   }
   let rad_uv = inv_res * rad_px;
@@ -1494,33 +1503,35 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   let z_0 = linearize_z(sample_depth(u0), params.z_near, params.z_far); let k0 = eval_coc(z_0, params.focus_dist, params.near_range, params.far_range);
   let w0 = select(mix(0.25, 1.0, k0), 0.04, is_bg0 && k0 < 0.08); let c_0 = sample_tex(u0).rgb; acc += c_0 * firefly_scale(c_0, z_0, params.focus_dist) * w0; wsum += w0;
 
-  let u1 = clamp(uv + vec2f(-0.319290 * ca - 0.292496 * sa, -0.319290 * sa + 0.292496 * ca) * rad_uv, vec2f(0.0), vec2f(1.0));
-  let z_1 = linearize_z(sample_depth(u1), params.z_near, params.z_far); let k1 = eval_coc(z_1, params.focus_dist, params.near_range, params.far_range);
-  let w1 = select(mix(0.25, 1.0, k1), 0.04, is_bg0 && k1 < 0.08); let c_1 = sample_tex(u1).rgb; acc += c_1 * firefly_scale(c_1, z_1, params.focus_dist) * w1; wsum += w1;
-
   let u2 = clamp(uv + vec2f(0.048872 * ca + 0.556877 * sa, 0.048872 * sa - 0.556877 * ca) * rad_uv, vec2f(0.0), vec2f(1.0));
   let z_2 = linearize_z(sample_depth(u2), params.z_near, params.z_far); let k2 = eval_coc(z_2, params.focus_dist, params.near_range, params.far_range);
   let w2 = select(mix(0.25, 1.0, k2), 0.04, is_bg0 && k2 < 0.08); let c_2 = sample_tex(u2).rgb; acc += c_2 * firefly_scale(c_2, z_2, params.focus_dist) * w2; wsum += w2;
-
-  let u3 = clamp(uv + vec2f(0.402444 * ca - 0.524918 * sa, 0.402444 * sa + 0.524918 * ca) * rad_uv, vec2f(0.0), vec2f(1.0));
-  let z_3 = linearize_z(sample_depth(u3), params.z_near, params.z_far); let k3 = eval_coc(z_3, params.focus_dist, params.near_range, params.far_range);
-  let w3 = select(mix(0.25, 1.0, k3), 0.04, is_bg0 && k3 < 0.08); let c_3 = sample_tex(u3).rgb; acc += c_3 * firefly_scale(c_3, z_3, params.focus_dist) * w3; wsum += w3;
 
   let u4 = clamp(uv + vec2f(-0.738535 * ca + 0.130636 * sa, -0.738535 * sa - 0.130636 * ca) * rad_uv, vec2f(0.0), vec2f(1.0));
   let z_4 = linearize_z(sample_depth(u4), params.z_near, params.z_far); let k4 = eval_coc(z_4, params.focus_dist, params.near_range, params.far_range);
   let w4 = select(mix(0.25, 1.0, k4), 0.04, is_bg0 && k4 < 0.08); let c_4 = sample_tex(u4).rgb; acc += c_4 * firefly_scale(c_4, z_4, params.focus_dist) * w4; wsum += w4;
 
-  let u5 = clamp(uv + vec2f(0.699605 * ca + 0.445031 * sa, 0.699605 * sa - 0.445031 * ca) * rad_uv, vec2f(0.0), vec2f(1.0));
-  let z_5 = linearize_z(sample_depth(u5), params.z_near, params.z_far); let k5 = eval_coc(z_5, params.focus_dist, params.near_range, params.far_range);
-  let w5 = select(mix(0.25, 1.0, k5), 0.04, is_bg0 && k5 < 0.08); let c_5 = sample_tex(u5).rgb; acc += c_5 * firefly_scale(c_5, z_5, params.focus_dist) * w5; wsum += w5;
-
   let u6 = clamp(uv + vec2f(-0.234004 * ca - 0.870484 * sa, -0.234004 * sa + 0.870484 * ca) * rad_uv, vec2f(0.0), vec2f(1.0));
   let z_6 = linearize_z(sample_depth(u6), params.z_near, params.z_far); let k6 = eval_coc(z_6, params.focus_dist, params.near_range, params.far_range);
   let w6 = select(mix(0.25, 1.0, k6), 0.04, is_bg0 && k6 < 0.08); let c_6 = sample_tex(u6).rgb; acc += c_6 * firefly_scale(c_6, z_6, params.focus_dist) * w6; wsum += w6;
 
-  let u7 = clamp(uv + vec2f(-0.446271 * ca + 0.859268 * sa, -0.446271 * sa - 0.859268 * ca) * rad_uv, vec2f(0.0), vec2f(1.0));
-  let z_7 = linearize_z(sample_depth(u7), params.z_near, params.z_far); let k7 = eval_coc(z_7, params.focus_dist, params.near_range, params.far_range);
-  let w7 = select(mix(0.25, 1.0, k7), 0.04, is_bg0 && k7 < 0.08); let c_7 = sample_tex(u7).rgb; acc += c_7 * firefly_scale(c_7, z_7, params.focus_dist) * w7; wsum += w7;
+  if (rad_px > 2.4) {
+    let u1 = clamp(uv + vec2f(-0.319290 * ca - 0.292496 * sa, -0.319290 * sa + 0.292496 * ca) * rad_uv, vec2f(0.0), vec2f(1.0));
+    let z_1 = linearize_z(sample_depth(u1), params.z_near, params.z_far); let k1 = eval_coc(z_1, params.focus_dist, params.near_range, params.far_range);
+    let w1 = select(mix(0.25, 1.0, k1), 0.04, is_bg0 && k1 < 0.08); let c_1 = sample_tex(u1).rgb; acc += c_1 * firefly_scale(c_1, z_1, params.focus_dist) * w1; wsum += w1;
+
+    let u3 = clamp(uv + vec2f(0.402444 * ca - 0.524918 * sa, 0.402444 * sa + 0.524918 * ca) * rad_uv, vec2f(0.0), vec2f(1.0));
+    let z_3 = linearize_z(sample_depth(u3), params.z_near, params.z_far); let k3 = eval_coc(z_3, params.focus_dist, params.near_range, params.far_range);
+    let w3 = select(mix(0.25, 1.0, k3), 0.04, is_bg0 && k3 < 0.08); let c_3 = sample_tex(u3).rgb; acc += c_3 * firefly_scale(c_3, z_3, params.focus_dist) * w3; wsum += w3;
+
+    let u5 = clamp(uv + vec2f(0.699605 * ca + 0.445031 * sa, 0.699605 * sa - 0.445031 * ca) * rad_uv, vec2f(0.0), vec2f(1.0));
+    let z_5 = linearize_z(sample_depth(u5), params.z_near, params.z_far); let k5 = eval_coc(z_5, params.focus_dist, params.near_range, params.far_range);
+    let w5 = select(mix(0.25, 1.0, k5), 0.04, is_bg0 && k5 < 0.08); let c_5 = sample_tex(u5).rgb; acc += c_5 * firefly_scale(c_5, z_5, params.focus_dist) * w5; wsum += w5;
+
+    let u7 = clamp(uv + vec2f(-0.446271 * ca + 0.859268 * sa, -0.446271 * sa - 0.859268 * ca) * rad_uv, vec2f(0.0), vec2f(1.0));
+    let z_7 = linearize_z(sample_depth(u7), params.z_near, params.z_far); let k7 = eval_coc(z_7, params.focus_dist, params.near_range, params.far_range);
+    let w7 = select(mix(0.25, 1.0, k7), 0.04, is_bg0 && k7 < 0.08); let c_7 = sample_tex(u7).rgb; acc += c_7 * firefly_scale(c_7, z_7, params.focus_dist) * w7; wsum += w7;
+  }
 
   return vec4f(clamp((acc / max(wsum, 0.001)) * ao_mul, vec3f(0.0), vec3f(65504.0)), c0.a);
 }
@@ -1652,15 +1663,11 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
     hdr = clamp(hdr + max(bs, vec3f(0.0)) * params.bloom_strength, vec3f(0.0), vec3f(65504.0));
   }
   let c = max(hdr * (params.exposure + wm * 0.03), vec3f(0.0));
-  // Explicit scalar dot products for Linear sRGB -> Rec.2020 -> AgX Inset (5-target MSL/HLSL/GLSL safe)
-  let r20 = vec3f(
-    c.r * 0.6274 + c.g * 0.3293 + c.b * 0.0433,
-    c.r * 0.0691 + c.g * 0.9195 + c.b * 0.0113,
-    c.r * 0.0164 + c.g * 0.0880 + c.b * 0.8956);
+  // Single fused Linear sRGB -> Rec.2020 -> AgX Inset 3x3 matrix (5-target MSL/HLSL/GLSL safe)
   let ins = vec3f(
-    r20.r * 0.85662715 + r20.g * 0.09512124 + r20.b * 0.04825161,
-    r20.r * 0.13731897 + r20.g * 0.76124199 + r20.b * 0.10143904,
-    r20.r * 0.11189821 + r20.g * 0.07679942 + r20.b * 0.81130237);
+    c.r * 0.54481208 + c.g * 0.37379744 + c.b * 0.08138097,
+    c.r * 0.14041934 + c.g * 0.75410778 + c.b * 0.10539675,
+    c.r * 0.08881714 + c.g * 0.17885976 + c.b * 0.73231543);
   let lv = clamp((log2(max(ins, vec3f(0.0000000001))) + vec3f(12.47393)) / 16.5, vec3f(0.0), vec3f(1.0));
   let sig = agx_poly(lv);
   let outs = vec3f(

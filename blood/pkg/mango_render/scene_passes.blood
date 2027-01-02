@@ -287,7 +287,14 @@ priv fn draw_opaque_scene_contents(
         let _ = fletch_3d.set_shader_3d_f32(r.shaders.turf_clay, "wonder_mix", wonder_mix)
         fletch_3d.begin_shader_mode_3d(r.shaders.turf_clay, time_sec)
     }
-    fletch_3d.draw_mesh_gpu(r.terrain.turf_mesh_gpu, math.Mat4.IDENTITY, grass_tex, fletch_core.WHITE)
+    let fg_lo = cam_x - 16.5f32
+    let fg_hi = cam_x + 16.5f32
+    for ci in 0..r.terrain.turf_chunks.len() {
+        let ch = r.terrain.turf_chunks[ci]
+        if ch.max_x >= fg_lo && ch.min_x <= fg_hi && !ch.gpu.is_none() {
+            fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, grass_tex, fletch_core.WHITE)
+        }
+    }
     if use_turf_sh {
         fletch_3d.end_shader_mode_3d()
     }
@@ -308,7 +315,18 @@ priv fn draw_opaque_scene_contents(
         let _ = fletch_3d.set_shader_3d_f32(r.shaders.clay_strata, "wonder_mix", wonder_mix)
         fletch_3d.begin_shader_mode_3d(r.shaders.clay_strata, time_sec)
     }
-    fletch_3d.draw_mesh_gpu(r.terrain.cliff_mesh_gpu, math.Mat4.IDENTITY, earth_tex, fletch_core.WHITE)
+    for ci in 0..r.terrain.cliff_shadow_chunks.len() {
+        let ch = r.terrain.cliff_shadow_chunks[ci]
+        if ch.max_x >= fg_lo && ch.min_x <= fg_hi && !ch.gpu.is_none() {
+            fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, earth_tex, fletch_core.WHITE)
+        }
+    }
+    for ci in 0..r.terrain.cliff_rear_chunks.len() {
+        let ch = r.terrain.cliff_rear_chunks[ci]
+        if ch.max_x >= fg_lo && ch.min_x <= fg_hi && !ch.gpu.is_none() {
+            fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, earth_tex, fletch_core.WHITE)
+        }
+    }
     if use_clay_sh {
         fletch_3d.end_shader_mode_3d()
     }
@@ -339,7 +357,7 @@ priv fn draw_opaque_scene_contents(
         }
         for ci in 0..r.kit.opaque_chunks.len() {
             let ch = r.kit.opaque_chunks[ci]
-            let margin = 22.0f32 + std.f32.max(0.0f32, -ch.min_z) * 0.9f32
+            let margin = 15.5f32 + std.f32.max(0.0f32, -ch.min_z) * 0.85f32
             if ch.max_x >= cam_x - margin && ch.min_x <= cam_x + margin && !ch.gpu.is_none() {
                 fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, kit_tex, fletch_core.WHITE)
             }
@@ -588,8 +606,10 @@ priv fn draw_translucent_fx_pass(
     fw: view mango_core.MangoFletchWorld,
     cam: fletch_3d.Camera3D,
 ) needs { fletch_3d.Draw3D } {
-    // Ground contact AO skirts + dome-hugging fluffy velvet grass shells + textured plunge foam
-    if !r.terrain.contact_ao_gpu.is_none() {
+    // Ground contact AO skirts + dome-hugging fluffy velvet grass shells + textured plunge foam (X-culled)
+    let tr_lo = cam_x - 16.5f32
+    let tr_hi = cam_x + 16.5f32
+    if r.terrain.contact_ao_chunks.len() > 0u64 {
         let use_fx_bd = use_hdr && !r.shaders.backdrop_clay.is_none()
         if use_fx_bd {
             let _ = fletch_3d.set_shader_3d_vec4(r.shaders.backdrop_clay, "fx_emissive", math.Vec4.ZERO)
@@ -603,26 +623,41 @@ priv fn draw_translucent_fx_pass(
             })
             reset_procedural_material_state()
         }
-        fletch_3d.draw_mesh_gpu(r.terrain.contact_ao_gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+        for ci in 0..r.terrain.contact_ao_chunks.len() {
+            let ch = r.terrain.contact_ao_chunks[ci]
+            if ch.max_x >= tr_lo && ch.min_x <= tr_hi && !ch.gpu.is_none() {
+                fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, fletch_core.TextureId.NONE, fletch_core.WHITE)
+            }
+        }
         if use_fx_bd {
             fletch_3d.end_shader_mode_3d()
         }
     }
-    if !r.terrain.grass_shells_gpu.is_none() && !r.shaders.grass_shells.is_none() && !grass_tex.is_none() {
+    if r.terrain.grass_shell_chunks.len() > 0u64 && !r.shaders.grass_shells.is_none() && !grass_tex.is_none() {
         let _ = fletch_3d.set_shader_3d_texture_slot(r.shaders.grass_shells, 0u32, r.interaction_tex)
         let _ = fletch_3d.set_shader_3d_f32(r.shaders.grass_shells, "wonder_mix", wonder_mix)
         reset_procedural_material_state()
         fletch_3d.begin_shader_mode_3d(r.shaders.grass_shells, time_sec)
-        fletch_3d.draw_mesh_gpu(r.terrain.grass_shells_gpu, math.Mat4.IDENTITY, grass_tex, fletch_core.WHITE)
+        for ci in 0..r.terrain.grass_shell_chunks.len() {
+            let ch = r.terrain.grass_shell_chunks[ci]
+            if ch.max_x >= tr_lo && ch.min_x <= tr_hi && !ch.gpu.is_none() {
+                fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, grass_tex, fletch_core.WHITE)
+            }
+        }
         fletch_3d.end_shader_mode_3d()
     }
-    if !r.terrain.flora_cards_gpu.is_none() && !flora_tex.is_none() {
+    if r.terrain.flora_card_chunks.len() > 0u64 && !flora_tex.is_none() {
         fletch_3d.set_material_3d(fletch_3d.Material3D {
             albedo: fletch_core.WHITE, metallic: 0.0f32, roughness: 0.85f32, specular: 0.06f32,
             emissive: fletch_core.BLACK, emissive_strength: 0.0f32,
         })
         reset_procedural_material_state()
-        fletch_3d.draw_mesh_gpu(r.terrain.flora_cards_gpu, math.Mat4.IDENTITY, flora_tex, fletch_core.WHITE)
+        for ci in 0..r.terrain.flora_card_chunks.len() {
+            let ch = r.terrain.flora_card_chunks[ci]
+            if ch.max_x >= tr_lo && ch.min_x <= tr_hi && !ch.gpu.is_none() {
+                fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, flora_tex, fletch_core.WHITE)
+            }
+        }
     }
     if !r.shaders.water.is_none() {
         if !casc_tex.is_none() {
@@ -635,7 +670,14 @@ priv fn draw_translucent_fx_pass(
         fletch_3d.begin_shader_mode_3d(r.shaders.water, time_sec)
     }
     reset_procedural_material_state()
-    fletch_3d.draw_mesh_gpu(r.terrain.water_mesh_gpu, math.Mat4.IDENTITY, casc_tex, fletch_core.Rgba.new(255u8, 255u8, 255u8, 224u8))
+    let wat_lo = cam_x - 28.0f32
+    let wat_hi = cam_x + 28.0f32
+    for ci in 0..r.terrain.water_chunks.len() {
+        let ch = r.terrain.water_chunks[ci]
+        if ch.max_x >= wat_lo && ch.min_x <= wat_hi && !ch.gpu.is_none() {
+            fletch_3d.draw_mesh_gpu(ch.gpu, math.Mat4.IDENTITY, casc_tex, fletch_core.Rgba.new(255u8, 255u8, 255u8, 224u8))
+        }
+    }
     if !r.shaders.water.is_none() { fletch_3d.end_shader_mode_3d() }
 
     if !r.terrain.plunge_foam_gpu.is_none() && !flora_tex.is_none() {
