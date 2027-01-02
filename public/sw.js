@@ -42,12 +42,8 @@ function isBiomeRuntimeAssetPath(pathname) {
 }
 
 const CORE_ASSETS = [
-  './',
   './index.html',
-  './editor/',
   './editor/index.html',
-  './about/',
-  './about/index.html',
   './manifest.webmanifest',
   './fonts/fredoka-latin.woff2',
   './ui/icon_heart.svg',

@@ -207,7 +207,7 @@ jobs:
       - name: Run post-build Wasm runtime & stage-gz tests
         env:
           REQUIRE_WASM_RUNTIME_TEST: '1'
-        run: bun test tests/webBloodWasmRuntime.test.ts tests/bloodCampaign35Stages.test.ts --timeout 15000
+        run: bun test tests/webBloodWasmRuntime.test.ts tests/bloodCampaign35Stages.test.ts tests/wave50aColdStartAndModelPacks.test.ts --timeout 15000
 
       - name: Headless browser CI smoke (/, /editor/, /about/)
         run: |

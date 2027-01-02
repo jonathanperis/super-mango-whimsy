@@ -17,6 +17,7 @@ const OUT_WASM_GZ = path.join(ROOT, 'public/wasm/mango_web.wasm.gz');
 
 fs.mkdirSync(path.dirname(OUT_WASM), { recursive: true });
 execFileSync('node', [path.join(ROOT, 'scripts/export-web-stages.mjs')], { stdio: 'inherit' });
+execFileSync('node', [path.join(ROOT, 'scripts/pack-web-models.mjs')], { stdio: 'inherit' });
 
 const env = {
   ...process.env,
@@ -31,7 +32,11 @@ execFileSync(
 );
 
 const wasmOptBin = process.env.WASM_OPT_BIN || 'wasm-opt';
-execFileSync(wasmOptBin, ['-Oz', '--all-features', OUT_WASM, '-o', OUT_WASM], { env, stdio: 'inherit' });
+execFileSync(
+  wasmOptBin,
+  ['-Oz', '--all-features', '--low-memory-unused', '--strip-debug', '--strip-producers', OUT_WASM, '-o', OUT_WASM],
+  { env, stdio: 'inherit' },
+);
 
 const bytes = fs.readFileSync(OUT_WASM);
 const mod = new WebAssembly.Module(bytes);

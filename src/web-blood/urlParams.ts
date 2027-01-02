@@ -3,7 +3,7 @@
  * Zero DOM dependencies so `/` and unit tests share one canonical path.
  */
 import type { LightingPreset } from '../level/types';
-import { CAMPAIGN_WORLDS } from '../level/worlds';
+import { findCampaignWorldHeader } from '../level/worldMeta';
 
 const VALID_LIGHTING_PRESETS: ReadonlySet<string> = new Set([
   'sunny',
@@ -14,17 +14,7 @@ const VALID_LIGHTING_PRESETS: ReadonlySet<string> = new Set([
 ]);
 
 function isValidWorldParam(raw: string | null): boolean {
-  if (!raw) return false;
-  const norm = raw.trim().toLowerCase();
-  return CAMPAIGN_WORLDS.some(
-    (w) =>
-      String(w.number) === norm ||
-      `w${w.number}` === norm ||
-      w.id === norm ||
-      `world-${w.number}` === norm ||
-      w.biome === norm ||
-      w.aliases.includes(norm),
-  );
+  return findCampaignWorldHeader(raw) !== null;
 }
 
 export interface ParsedBloodLaunchParams {

@@ -141,6 +141,41 @@ export const BIOME_TEXTURES: Record<number, readonly TextureAssetDef[]> = {
   ],
 };
 
+export interface PackedModelEntry {
+  key: string;
+  animated: boolean;
+  bytes: Uint8Array;
+}
+
+export const WORLD1_MODEL_PACK_URL = './models/w1_models.pack.gz';
+export const EXTRA_MODEL_PACK_URL = './models/extra_models.pack.gz';
+
+export function unpackModelPack(buf: ArrayBuffer): PackedModelEntry[] {
+  const bytes = new Uint8Array(buf);
+  const view = new DataView(buf);
+  if (bytes.byteLength < 8 || bytes[0] !== 0x53 || bytes[1] !== 0x4d || bytes[2] !== 0x57 || bytes[3] !== 0x50) {
+    throw new Error('Invalid SMWP model pack header');
+  }
+  const count = view.getUint32(4, true);
+  const dec = new TextDecoder();
+  const out: PackedModelEntry[] = [];
+  let off = 8;
+  for (let i = 0; i < count; i += 1) {
+    if (off + 8 > bytes.byteLength) throw new Error('Truncated SMWP model pack entry header');
+    const keyLen = view.getUint16(off, true);
+    const animated = bytes[off + 2] !== 0;
+    const byteLen = view.getUint32(off + 4, true);
+    off += 8;
+    if (off + keyLen + byteLen > bytes.byteLength) throw new Error('Truncated SMWP model pack entry payload');
+    const key = dec.decode(bytes.subarray(off, off + keyLen));
+    off += keyLen;
+    const glb = bytes.subarray(off, off + byteLen);
+    off += byteLen;
+    out.push({ key, animated, bytes: glb });
+  }
+  return out;
+}
+
 export interface DecodedRgbaImage {
   width: number;
   height: number;
@@ -148,6 +183,36 @@ export interface DecodedRgbaImage {
 }
 
 const MAX_TEX_DIM = 512;
+let sharedDecodeOffscreen: OffscreenCanvas | null = null;
+let sharedDecodeOffscreenCtx: OffscreenCanvasRenderingContext2D | null = null;
+let sharedDecodeCanvas: HTMLCanvasElement | null = null;
+let sharedDecodeCanvasCtx: CanvasRenderingContext2D | null = null;
+
+function acquireReadback2dContext(
+  w: number,
+  h: number,
+): CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null {
+  if (typeof OffscreenCanvas !== 'undefined') {
+    if (!sharedDecodeOffscreen) {
+      sharedDecodeOffscreen = new OffscreenCanvas(w, h);
+      sharedDecodeOffscreenCtx = sharedDecodeOffscreen.getContext('2d', { willReadFrequently: true });
+    } else if (sharedDecodeOffscreen.width !== w || sharedDecodeOffscreen.height !== h) {
+      sharedDecodeOffscreen.width = w;
+      sharedDecodeOffscreen.height = h;
+    }
+    return sharedDecodeOffscreenCtx;
+  }
+  if (!sharedDecodeCanvas) {
+    sharedDecodeCanvas = document.createElement('canvas');
+    sharedDecodeCanvas.width = w;
+    sharedDecodeCanvas.height = h;
+    sharedDecodeCanvasCtx = sharedDecodeCanvas.getContext('2d', { willReadFrequently: true });
+  } else if (sharedDecodeCanvas.width !== w || sharedDecodeCanvas.height !== h) {
+    sharedDecodeCanvas.width = w;
+    sharedDecodeCanvas.height = h;
+  }
+  return sharedDecodeCanvasCtx;
+}
 
 export function convertRgbaToLuminanceHeight(rgba: Uint8Array): Uint8Array {
   const out = new Uint8Array(rgba.length);
@@ -277,20 +342,12 @@ export async function decodeWebpToRgba(
   const scale = Math.min(1, MAX_TEX_DIM / Math.max(bmp.width, bmp.height));
   const w = Math.max(1, Math.round(bmp.width * scale));
   const h = Math.max(1, Math.round(bmp.height * scale));
-  let ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
-  if (typeof OffscreenCanvas !== 'undefined') {
-    const oc = new OffscreenCanvas(w, h);
-    ctx = oc.getContext('2d');
-  } else {
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    ctx = c.getContext('2d');
-  }
+  const ctx = acquireReadback2dContext(w, h);
   if (!ctx) {
     bmp.close();
     throw new Error(`2D canvas context unavailable for ${url}`);
   }
+  ctx.clearRect(0, 0, w, h);
   if (flipY) {
     ctx.save();
     ctx.translate(0, h);

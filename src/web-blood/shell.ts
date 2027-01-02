@@ -1,13 +1,17 @@
 import {
   BIOME_TEXTURES,
   EXTRA_BIOME_MODELS,
+  EXTRA_MODEL_PACK_URL,
   WORLD1_MODELS,
+  WORLD1_MODEL_PACK_URL,
   WORLD1_TEXTURES,
   convertRgbaToLuminanceHeight,
   decodeWebpToRgba,
   generateProceduralDetailNormal,
+  unpackModelPack,
   type DecodedRgbaImage,
   type ModelAssetDef,
+  type PackedModelEntry,
   type TextureAssetDef,
 } from './assets';
 import {
@@ -43,13 +47,10 @@ import {
 } from '../core/inputBindings';
 import { loadJsonStorage, saveJsonStorage } from '../core/storage';
 import { CLEAR_CONDITION_META, normalizeClearCondition } from '../level/clearConditions';
-import { decodeLevelShareCode, importLevelFromJson } from '../level/codec';
 import { worldWidthPx } from '../level/coordinates';
-import { CREATORS_PLAYGROUND } from '../level/creatorsPlayground';
-import { stripEditKeyFromWindowUrl, verifyCreatorOwnership } from '../level/creatorAuth';
-import { decodePackShareCode, type CoursePack } from '../level/packCodec';
+import type { CoursePack } from '../level/packCodec';
 import type { GameSettings, LevelData, LightingPreset, LightingSelection, StageRecord } from '../level/types';
-import { CAMPAIGN_WORLDS, findCampaignStage, resolveCampaignBootStage } from '../level/worlds';
+import { CAMPAIGN_WORLD_HEADERS, findCampaignWorldHeader } from '../level/worldMeta';
 import {
   STEAM_ACHIEVEMENTS,
   mergeSteamProgressIntoCloudEnvelope,
@@ -652,32 +653,70 @@ const EMPTY_HUD_SNAPSHOT: BloodHudSnapshot = {
   microCueMask: 0,
 };
 
+const LEGACY_SANDBOX_STAGE_ID = '00_sandbox_01';
+let loadedCampaignStages: LevelData[] = [];
+
+function setLoadedCampaignStages(stages: LevelData[]): void {
+  loadedCampaignStages = stages;
+}
+
+function findCampaignStageLoaded(key?: string | null): LevelData | null {
+  if (!key) return null;
+  const norm = key.trim().toLowerCase();
+  if (!norm) return null;
+  const targetId = normalizeStageParam(norm) ?? norm;
+  for (const lvl of loadedCampaignStages) {
+    if (lvl.id.toLowerCase() === targetId || (lvl.phaseCode && lvl.phaseCode.toLowerCase() === norm)) {
+      return lvl;
+    }
+  }
+  return null;
+}
+
+function resolveBootStageId(stageParam?: string | null, worldParam?: string | null): string | null {
+  const cleanStage = (stageParam ?? '').trim();
+  if (cleanStage) {
+    return normalizeStageParam(cleanStage);
+  }
+  const cleanWorld = (worldParam ?? '').trim();
+  if (cleanWorld) {
+    const w = findCampaignWorldHeader(cleanWorld);
+    return w ? `w${w.number}_p1` : null;
+  }
+  return null;
+}
+
 function buildCampaignWorldTabs(
   activeStageId: string,
   records: Map<string, StageRecord> = new Map(),
 ): CampaignWorldTabInfo[] {
-  return CAMPAIGN_WORLDS.map((w) => ({
-    worldNumber: w.number,
-    biome: w.biome,
-    name: w.name,
-    shortName: w.shortName,
-    subtitle: w.subtitle,
-    accentColor: w.accentColor,
-    phases: w.phases.map((p) => ({
-      id: p.id,
-      selectKey: p.phaseCode || p.id,
-      phaseCode: p.phaseCode || `${w.number}-1`,
-      name: p.name,
-      difficulty: p.difficulty || 1,
-      parTime: p.par_time,
-      screenCount: p.screen_count,
-      defaultLighting: p.defaultLighting,
-      wonderCoinsTotal: (p.wonder_coins || []).length,
-      hasWonderSeedGoal: Boolean(p.wonder_seed),
-      record: records.get(p.id) ?? null,
-      active: p.id === activeStageId || p.phaseCode === activeStageId,
-    })),
-  }));
+  return CAMPAIGN_WORLD_HEADERS.map((w) => {
+    const phases = loadedCampaignStages.filter(
+      (p) => p.world === w.number || p.id.startsWith(`w${w.number}_`),
+    );
+    return {
+      worldNumber: w.number,
+      biome: w.biome,
+      name: w.name,
+      shortName: w.shortName,
+      subtitle: w.subtitle,
+      accentColor: w.accentColor,
+      phases: phases.map((p) => ({
+        id: p.id,
+        selectKey: p.phaseCode || p.id,
+        phaseCode: p.phaseCode || `${w.number}-1`,
+        name: p.name,
+        difficulty: p.difficulty || 1,
+        parTime: p.par_time,
+        screenCount: p.screen_count,
+        defaultLighting: p.defaultLighting,
+        wonderCoinsTotal: (p.wonder_coins || []).length,
+        hasWonderSeedGoal: Boolean(p.wonder_seed),
+        record: records.get(p.id) ?? null,
+        active: p.id === activeStageId || p.phaseCode === activeStageId,
+      })),
+    };
+  });
 }
 
 function getWorldAndPhaseForStage(stageId: string): {
@@ -695,43 +734,41 @@ function getWorldAndPhaseForStage(stageId: string): {
   nextPhaseName: string | null;
 } {
   const norm = normalizeStageParam(stageId) ?? stageId;
-  for (let wi = 0; wi < CAMPAIGN_WORLDS.length; wi += 1) {
-    const w = CAMPAIGN_WORLDS[wi];
-    for (let pi = 0; pi < w.phases.length; pi += 1) {
-      const p = w.phases[pi];
-      if (p.id === norm || p.phaseCode === norm) {
-        const nextInWorld = w.phases[pi + 1];
-        const nextWorld = CAMPAIGN_WORLDS[wi + 1];
-        const nextPhase = nextInWorld ?? nextWorld?.phases[0] ?? null;
-        return {
-          worldNum: w.number,
-          worldName: w.name,
-          phaseCode: p.phaseCode || `${w.number}-${pi + 1}`,
-          name: p.name,
-          difficulty: (p.difficulty || 1) as 1 | 2 | 3 | 4 | 5,
-          defaultLighting: p.defaultLighting || 'sunny',
-          totalCoins: (p.coins || []).length,
-          parTime: p.par_time,
-          wonderCoinsTotal: (p.wonder_coins || []).length,
-          hasWonderSeed: Boolean(p.wonder_seed),
-          nextPhaseCode: nextPhase?.phaseCode ?? null,
-          nextPhaseName: nextPhase?.name ?? null,
-        };
-      }
+  for (let i = 0; i < loadedCampaignStages.length; i += 1) {
+    const p = loadedCampaignStages[i];
+    if (p.id === norm || p.phaseCode === norm) {
+      const worldNum = typeof p.world === 'number' && p.world >= 1 && p.world <= 7 ? p.world : biomeFromStageId(p.id) + 1;
+      const w = CAMPAIGN_WORLD_HEADERS[worldNum - 1] ?? CAMPAIGN_WORLD_HEADERS[0];
+      const nextPhase = loadedCampaignStages[i + 1] ?? null;
+      return {
+        worldNum: w.number,
+        worldName: w.name,
+        phaseCode: p.phaseCode || `${w.number}-1`,
+        name: p.name,
+        difficulty: (p.difficulty || 1) as 1 | 2 | 3 | 4 | 5,
+        defaultLighting: p.defaultLighting || 'sunny',
+        totalCoins: (p.coins || []).length,
+        parTime: p.par_time,
+        wonderCoinsTotal: (p.wonder_coins || []).length,
+        hasWonderSeed: Boolean(p.wonder_seed),
+        nextPhaseCode: nextPhase?.phaseCode ?? null,
+        nextPhaseName: nextPhase?.name ?? null,
+      };
     }
   }
-  const fallback = findCampaignStage(norm);
+  const worldNum = biomeFromStageId(norm) + 1;
+  const w = CAMPAIGN_WORLD_HEADERS[worldNum - 1] ?? CAMPAIGN_WORLD_HEADERS[0];
   return {
-    worldNum: fallback?.world ?? 1,
-    worldName: 'Sunpetal Meadow',
-    phaseCode: fallback?.phaseCode ?? '1-1',
-    name: fallback?.name ?? 'Sunpetal Outskirts',
-    difficulty: (fallback?.difficulty ?? 1) as 1 | 2 | 3 | 4 | 5,
-    defaultLighting: fallback?.defaultLighting ?? 'sunny',
-    totalCoins: (fallback?.coins || []).length || 14,
-    parTime: fallback?.par_time ?? 28,
-    wonderCoinsTotal: (fallback?.wonder_coins || []).length || 3,
-    hasWonderSeed: Boolean(fallback?.wonder_seed),
+    worldNum: w.number,
+    worldName: w.name,
+    phaseCode: `${w.number}-1`,
+    name: 'Sunpetal Outskirts',
+    difficulty: 1,
+    defaultLighting: 'sunny',
+    totalCoins: 14,
+    parTime: 28,
+    wonderCoinsTotal: 3,
+    hasWonderSeed: false,
     nextPhaseCode: null,
     nextPhaseName: null,
   };
@@ -761,9 +798,14 @@ function withTempBytes<T>(e: MangoWasmExports, bytes: Uint8Array, fn: (ptr: numb
 function normalizeStageParam(raw: string | null): string | null {
   if (!raw) return null;
   const s = raw.trim().toLowerCase();
+  if (!s) return null;
   if (/^[1-7]-[1-5]$/.test(s)) return `w${s[0]}_p${s[2]}`;
   if (/^w[1-7]_p[1-5]$/.test(s)) return s;
-  return findCampaignStage(s)?.id ?? null;
+  if (s === LEGACY_SANDBOX_STAGE_ID) return 'w1_p5';
+  if (/^[1-5]$/.test(s)) return `w1_p${s}`;
+  const world = findCampaignWorldHeader(s);
+  if (world) return `w${world.number}_p1`;
+  return null;
 }
 
 function biomeFromStageId(stageId: string): number {
@@ -855,16 +897,21 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
   const launchParams = parseBloodLaunchParams(window.location.search, window.location.hash);
   const preferredBackend: 'auto' | 'webgpu' | 'webgl2' = launchParams.backend;
   const preferredParam = launchParams.backend === 'auto' ? null : launchParams.backend;
-  const bootResolved =
+  const requestedStage =
     launchParams.stage || launchParams.world
-      ? resolveCampaignBootStage(launchParams.stage, launchParams.world)
+      ? resolveBootStageId(launchParams.stage, launchParams.world)
       : null;
-  const requestedStage = bootResolved?.matched ? bootResolved.level.id : null;
   const requestedLevel = launchParams.level;
   const requestedPack = launchParams.pack;
   const requestedEditKey = launchParams.editKey;
+  let verifyCreatorOwnershipFn:
+    | ((seal: unknown, editKey?: string | null) => { isCreator: boolean; sealed: boolean })
+    | null = null;
   if (requestedEditKey && !opts.startInStudio) {
-    stripEditKeyFromWindowUrl();
+    void import('../level/creatorAuth').then((mod) => {
+      verifyCreatorOwnershipFn = mod.verifyCreatorOwnership as typeof verifyCreatorOwnershipFn;
+      mod.stripEditKeyFromWindowUrl();
+    });
   }
   const shotParam = launchParams.shot;
 
@@ -934,6 +981,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
   let disposed = false;
   let loopPaused = false;
   let rafId = 0;
+  let deferredSwRegister: (() => void) | null = null;
 
   const extraBlks: WasmBlock[] = [];
   const audio = new BloodWebAudio(basePath);
@@ -949,6 +997,17 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
   const fetchMaybeGzipped = async (url: string, label: string): Promise<ArrayBuffer> => {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`Failed to fetch ${label} (${res.status})`);
+    if (url.endsWith('.gz') && res.body && typeof DecompressionStream === 'function') {
+      const ce = (res.headers.get('content-encoding') || '').toLowerCase();
+      if (!ce.includes('gzip')) {
+        try {
+          const decompressed = res.clone().body!.pipeThrough(new DecompressionStream('gzip'));
+          return await new Response(decompressed).arrayBuffer();
+        } catch {
+          // Fall through to magic-byte inspection below.
+        }
+      }
+    }
     const buf = await res.arrayBuffer();
     const u8 = new Uint8Array(buf);
     if (u8.byteLength >= 2 && u8[0] === 0x1f && u8[1] === 0x8b) {
@@ -961,22 +1020,132 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     return buf;
   };
 
+  const instantiateMaybeGzippedWasm = async (
+    url: string,
+  ): Promise<{ instance: WebAssembly.Instance; rawBytes: number }> => {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`Failed to fetch ${url} (${res.status})`);
+    const ce = (res.headers.get('content-encoding') || '').toLowerCase();
+    if (
+      url.endsWith('.gz') &&
+      !ce.includes('gzip') &&
+      res.body &&
+      typeof DecompressionStream === 'function' &&
+      typeof TransformStream === 'function' &&
+      typeof WebAssembly.instantiateStreaming === 'function'
+    ) {
+      let rawBytes = 0;
+      const counter = new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, ctrl) {
+          rawBytes += chunk.byteLength;
+          ctrl.enqueue(chunk);
+        },
+      });
+      try {
+        const stream = res.clone().body!.pipeThrough(new DecompressionStream('gzip')).pipeThrough(counter);
+        const wasmRes = new Response(stream, { headers: { 'Content-Type': 'application/wasm' } });
+        const { instance } = await WebAssembly.instantiateStreaming(wasmRes, {});
+        return { instance, rawBytes };
+      } catch {
+        // Fall through to buffered ArrayBuffer path.
+      }
+    }
+    const buf = await res.arrayBuffer();
+    const u8 = new Uint8Array(buf);
+    let wasmBytes = buf;
+    if (u8.byteLength >= 2 && u8[0] === 0x1f && u8[1] === 0x8b) {
+      if (typeof DecompressionStream !== 'function') {
+        throw new Error(`Browser lacks DecompressionStream needed to decode ${url}`);
+      }
+      const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+      wasmBytes = await new Response(stream).arrayBuffer();
+    }
+    const { instance } = await WebAssembly.instantiate(wasmBytes, {});
+    return { instance, rawBytes: wasmBytes.byteLength };
+  };
+
+  const fetchModelPackEntries = async (
+    packRelUrl: string,
+    fallbackDefs: readonly ModelAssetDef[],
+  ): Promise<PackedModelEntry[]> => {
+    try {
+      const packBuf = await fetchMaybeGzipped(resolveUrl(basePath, packRelUrl), packRelUrl);
+      return unpackModelPack(packBuf);
+    } catch {
+      const loaded = await Promise.all(
+        fallbackDefs.map(async (def): Promise<PackedModelEntry | null> => {
+          try {
+            const res = await fetch(resolveUrl(basePath, def.url));
+            if (!res.ok) throw new Error(`model HTTP ${res.status}`);
+            const bytes = new Uint8Array(await res.arrayBuffer());
+            return { key: def.key, animated: def.animated, bytes };
+          } catch (err) {
+            errors.push(`model ${def.key}: ${err instanceof Error ? err.message : String(err)}`);
+            return null;
+          }
+        }),
+      );
+      return loaded.filter((x): x is PackedModelEntry => x !== null);
+    }
+  };
+
+  const preloadTextureBatch = (
+    defs: readonly TextureAssetDef[],
+    skipKeys?: ReadonlySet<string>,
+  ): Promise<Array<{ def: TextureAssetDef; img: DecodedRgbaImage | null } | null>> => {
+    const cache = new Map<string, Promise<DecodedRgbaImage | null>>();
+    for (const def of defs) {
+      if (def.procedural || def.deriveHeight || def.swizzleMaskToGltfMr || def.swizzleGreyscaleRoughToGltfMr) continue;
+      if (skipKeys?.has(def.key)) continue;
+      const flipY = def.flipY !== false;
+      const cacheKey = `${def.url}|${flipY ? 1 : 0}`;
+      if (!cache.has(cacheKey)) {
+        const url = resolveUrl(basePath, def.url);
+        cache.set(
+          cacheKey,
+          decodeWebpToRgba(url, flipY, false, false, false).catch((err) => {
+            errors.push(`texture ${def.key}: ${err instanceof Error ? err.message : String(err)}`);
+            return null;
+          }),
+        );
+      }
+    }
+    return Promise.all(
+      defs.map(async (def) => {
+        if (skipKeys?.has(def.key)) return { def, img: null };
+        try {
+          if (def.procedural) {
+            return { def, img: generateProceduralDetailNormal(def.procedural) };
+          }
+          const flipY = def.flipY !== false;
+          const cacheKey = `${def.url}|${flipY ? 1 : 0}`;
+          if (def.deriveHeight && cache.has(cacheKey)) {
+            const baseImg = await cache.get(cacheKey)!;
+            if (!baseImg) return null;
+            return { def, img: { width: baseImg.width, height: baseImg.height, rgba: convertRgbaToLuminanceHeight(baseImg.rgba) } };
+          }
+          if (!def.deriveHeight && !def.swizzleMaskToGltfMr && !def.swizzleGreyscaleRoughToGltfMr && cache.has(cacheKey)) {
+            const cached = await cache.get(cacheKey)!;
+            return cached ? { def, img: cached } : null;
+          }
+          const img = await decodeWebpToRgba(
+            resolveUrl(basePath, def.url),
+            flipY,
+            Boolean(def.deriveHeight),
+            Boolean(def.swizzleMaskToGltfMr),
+            Boolean(def.swizzleGreyscaleRoughToGltfMr),
+          );
+          return { def, img };
+        } catch (err) {
+          errors.push(`texture ${def.key}: ${err instanceof Error ? err.message : String(err)}`);
+          return null;
+        }
+      }),
+    );
+  };
+
   try {
     setLoadingProgress(8, 'Loading Blood Wasm32 engine…');
-    const wasmUrl = `${basePath}wasm/mango_web.wasm.gz`;
-    const campUrl = `${basePath}data/campaign_stages.json.gz`;
-    const wasmPromise = fetchMaybeGzipped(wasmUrl, wasmUrl);
-    const campPromise = fetchMaybeGzipped(campUrl, campUrl);
-    audio.prewarm();
-    const [wasmBytes, campBuf] = await Promise.all([wasmPromise, campPromise]);
-    qa.wasmBytes = wasmBytes.byteLength;
-
-    const { instance } = await WebAssembly.instantiate(wasmBytes, {});
-    const e = instance.exports as MangoWasmExports;
-    exportsObj = e;
-    if (typeof e.__wasm_call_ctors === 'function') e.__wasm_call_ctors();
-
-    setLoadingProgress(24, 'Initializing GPU renderer…');
     const mobileDevice = isMobileDevice();
     const initialSavedSettings = shotParam
       ? ({} as Partial<GameSettings> & { touchMode?: TouchMode })
@@ -1016,7 +1185,13 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let onDeviceLost: ((info: unknown) => void) | undefined;
     let onGpuError: ((message: string) => void) | undefined;
     const initSize = computeSize();
-    const initRenderer = await createM15WebRenderer({
+
+    // Parallel 4-track boot: Wasm streaming compile + campaign manifest + GPU init + World 1 assets (0 non-W1 assets).
+    const wasmUrl = `${basePath}wasm/mango_web.wasm.gz`;
+    const campUrl = `${basePath}data/campaign_stages.json.gz`;
+    const wasmInitPromise = instantiateMaybeGzippedWasm(wasmUrl);
+    const campPromise = fetchMaybeGzipped(campUrl, campUrl);
+    const rendererPromise = createM15WebRenderer({
       canvas: activeCanvas,
       width: initSize.w,
       height: initSize.h,
@@ -1044,6 +1219,15 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         earlyGpuErrorMessage = earlyGpuErrorMessage ?? msg;
       },
     });
+    const w1ModelsPromise = fetchModelPackEntries(WORLD1_MODEL_PACK_URL, WORLD1_MODELS);
+    const w1TexturesPromise = preloadTextureBatch(WORLD1_TEXTURES);
+
+    const [wasmResult, campBuf, initRenderer] = await Promise.all([wasmInitPromise, campPromise, rendererPromise]);
+    qa.wasmBytes = wasmResult.rawBytes;
+    const e = wasmResult.instance.exports as MangoWasmExports;
+    exportsObj = e;
+    if (typeof e.__wasm_call_ctors === 'function') e.__wasm_call_ctors();
+    setLoadingProgress(32, 'Sculpting Sunpetal Meadow…');
     renderer = initRenderer;
     qa.backend = initRenderer.backend;
     if (initRenderer.backend === 'webgl2') webgpuUnavailable = true;
@@ -1127,8 +1311,24 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       // Ignore storage errors in restricted contexts
     }
 
-    // Load campaign stages JSON (all 35 stages, compact)
+    // Load campaign stages JSON (all 35 stages, compact) & populate lightweight TS metadata table.
     const campBytes = new Uint8Array(campBuf);
+    try {
+      const parsedCamp = JSON.parse(decoder.decode(campBytes)) as {
+        stages?: Array<{ id?: string; level?: LevelData }>;
+      };
+      if (Array.isArray(parsedCamp?.stages)) {
+        const list: LevelData[] = [];
+        for (const rec of parsedCamp.stages) {
+          if (rec?.level && typeof rec.level === 'object') {
+            list.push({ ...rec.level, id: rec.id || rec.level.id });
+          }
+        }
+        setLoadedCampaignStages(list);
+      }
+    } catch {
+      // Fall back to empty metadata table if manifest is malformed
+    }
     const stageCount = withTempBytes(e, campBytes, (p, n) => e.mango_web_load_campaign_json(handle, p, n));
     if (stageCount < 35) errors.push(`Expected 35 campaign stages, got ${stageCount}`);
 
@@ -1142,26 +1342,31 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
     let extraModelsPromise: Promise<boolean> | null = null;
     const biomePromises = new Map<number, Promise<void>>();
 
-    const uploadModel = async (def: ModelAssetDef): Promise<boolean> => {
-      if (loadedModelKeys.has(def.key)) return true;
-      try {
-        const res = await fetch(resolveUrl(basePath, def.url));
-        if (!res.ok) throw new Error(`model HTTP ${res.status}`);
-        const bytes = new Uint8Array(await res.arrayBuffer());
-        const keyBytes = encoder.encode(def.key);
-        const ok = withTempBytes(e, keyBytes, (kp, kn) =>
-          withTempBytes(e, bytes, (bp, bn) => e.mango_web_load_glb(handle, kp, kn, def.animated ? 1 : 0, bp, bn)),
-        );
-        if (!ok) {
-          errors.push(`load_glb failed: ${def.key}`);
-          return false;
-        }
-        loadedModelKeys.add(def.key);
-        return true;
-      } catch (err) {
-        errors.push(`model ${def.key}: ${err instanceof Error ? err.message : String(err)}`);
+    const commitModelEntry = (entry: PackedModelEntry): boolean => {
+      if (loadedModelKeys.has(entry.key)) return true;
+      const keyBytes = encoder.encode(entry.key);
+      const ok = withTempBytes(e, keyBytes, (kp, kn) =>
+        withTempBytes(e, entry.bytes, (bp, bn) => e.mango_web_load_glb(handle, kp, kn, entry.animated ? 1 : 0, bp, bn)),
+      );
+      if (!ok) {
+        errors.push(`load_glb failed: ${entry.key}`);
         return false;
       }
+      loadedModelKeys.add(entry.key);
+      return true;
+    };
+
+    const uploadModelPack = async (
+      packRelUrl: string,
+      fallbackDefs: readonly ModelAssetDef[],
+    ): Promise<boolean> => {
+      if (fallbackDefs.every((d) => loadedModelKeys.has(d.key))) return true;
+      const entries = await fetchModelPackEntries(packRelUrl, fallbackDefs);
+      let allOk = entries.length >= fallbackDefs.length;
+      for (const entry of entries) {
+        if (!commitModelEntry(entry)) allOk = false;
+      }
+      return allOk;
     };
 
     const biomeIdxFromName = (biome: unknown): number => {
@@ -1174,61 +1379,6 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         case 'frostbite_glacier': return 5;
         case 'starlight_whimsy': return 6;
         default: return -1;
-      }
-    };
-
-    const createDecodedBatchCache = (defs: readonly TextureAssetDef[]): Map<string, Promise<DecodedRgbaImage | null>> => {
-      const cache = new Map<string, Promise<DecodedRgbaImage | null>>();
-      for (const def of defs) {
-        if (def.procedural || def.deriveHeight || def.swizzleMaskToGltfMr || def.swizzleGreyscaleRoughToGltfMr) continue;
-        if (loadedTexKeys.has(def.key)) continue;
-        const flipY = def.flipY !== false;
-        const cacheKey = `${def.url}|${flipY ? 1 : 0}`;
-        if (!cache.has(cacheKey)) {
-          const url = resolveUrl(basePath, def.url);
-          cache.set(
-            cacheKey,
-            decodeWebpToRgba(url, flipY, false, false, false).catch((err) => {
-              errors.push(`texture ${def.key}: ${err instanceof Error ? err.message : String(err)}`);
-              return null;
-            }),
-          );
-        }
-      }
-      return cache;
-    };
-
-    const fetchDecodedTexture = async (
-      def: TextureAssetDef,
-      batchCache?: Map<string, Promise<DecodedRgbaImage | null>>,
-    ): Promise<{ def: TextureAssetDef; img: DecodedRgbaImage | null } | null> => {
-      if (loadedTexKeys.has(def.key)) return { def, img: null };
-      try {
-        if (def.procedural) {
-          return { def, img: generateProceduralDetailNormal(def.procedural) };
-        }
-        const flipY = def.flipY !== false;
-        const cacheKey = `${def.url}|${flipY ? 1 : 0}`;
-        if (def.deriveHeight && batchCache?.has(cacheKey)) {
-          const baseImg = await batchCache.get(cacheKey)!;
-          if (!baseImg) return null;
-          return { def, img: { width: baseImg.width, height: baseImg.height, rgba: convertRgbaToLuminanceHeight(baseImg.rgba) } };
-        }
-        if (!def.deriveHeight && !def.swizzleMaskToGltfMr && !def.swizzleGreyscaleRoughToGltfMr && batchCache?.has(cacheKey)) {
-          const cached = await batchCache.get(cacheKey)!;
-          return cached ? { def, img: cached } : null;
-        }
-        const img = await decodeWebpToRgba(
-          resolveUrl(basePath, def.url),
-          flipY,
-          Boolean(def.deriveHeight),
-          Boolean(def.swizzleMaskToGltfMr),
-          Boolean(def.swizzleGreyscaleRoughToGltfMr),
-        );
-        return { def, img };
-      } catch (err) {
-        errors.push(`texture ${def.key}: ${err instanceof Error ? err.message : String(err)}`);
-        return null;
       }
     };
 
@@ -1251,22 +1401,12 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       return true;
     };
 
-    const uploadTexture = async (
-      def: TextureAssetDef,
-      batchCache?: Map<string, Promise<DecodedRgbaImage | null>>,
-    ): Promise<boolean> => {
-      const entry = await fetchDecodedTexture(def, batchCache);
-      if (!entry) return false;
-      return commitDecodedTexture(entry.def, entry.img);
-    };
-
     const ensureExtraModels = (): Promise<boolean> => {
       if (extraModelsLoaded) return Promise.resolve(true);
       if (extraModelsPromise) return extraModelsPromise;
       if (performance.now() < extraModelsRetryAt) return Promise.resolve(false);
-      extraModelsPromise = Promise.all(EXTRA_BIOME_MODELS.map(uploadModel))
-        .then((results) => {
-          const allOk = results.every(Boolean);
+      extraModelsPromise = uploadModelPack(EXTRA_MODEL_PACK_URL, EXTRA_BIOME_MODELS)
+        .then((allOk) => {
           if (allOk) {
             extraModelsLoaded = true;
             extraModelsRetryAt = 0;
@@ -1288,12 +1428,11 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       if (pending) return pending;
       if (performance.now() < (biomeRetryAt.get(bi) ?? 0)) return Promise.resolve();
       const defs = BIOME_TEXTURES[bi] ?? [];
-      const batchCache = createDecodedBatchCache(defs);
       const p = Promise.all([
-        Promise.all(defs.map((def) => fetchDecodedTexture(def, batchCache))),
+        preloadTextureBatch(defs, loadedTexKeys),
         bi > 0
           ? ensureExtraModels()
-          : Promise.all(WORLD1_MODELS.map(uploadModel)).then((rs) => rs.every(Boolean)),
+          : uploadModelPack(WORLD1_MODEL_PACK_URL, WORLD1_MODELS),
       ])
         .then(([decodedList, modOk]) => {
           // Commit all decoded biome textures synchronously in one batch so Wasm flushes once instead of N times.
@@ -1317,25 +1456,19 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       return p;
     };
 
-    setLoadingProgress(40, 'Sculpting Sunpetal Meadow…');
-    // World 1 initial boot: fetch ONLY World 1 models + World 1 textures (0 leaked biome assets).
-    const w1BatchCache = createDecodedBatchCache(WORLD1_TEXTURES);
-    const initialTasks: Array<Promise<boolean>> = [
-      ...WORLD1_MODELS.map(uploadModel),
-      ...WORLD1_TEXTURES.map((def) => uploadTexture(def, w1BatchCache)),
-    ];
-    let doneCount = 0;
-    const totalCount = initialTasks.length;
-    const initialResults = await Promise.all(
-      initialTasks.map((t) =>
-        t.then((ok) => {
-          doneCount += 1;
-          setLoadingProgress(40 + Math.round((doneCount / totalCount) * 52), 'Sculpting clay diorama…');
-          return ok;
-        }),
-      ),
-    );
-    if (initialResults.every(Boolean)) {
+    setLoadingProgress(56, 'Sculpting Sunpetal Meadow…');
+    // Commit pre-fetched World 1 models + textures (already downloaded in parallel with Wasm & GPU init).
+    const [w1Models, w1Textures] = await Promise.all([w1ModelsPromise, w1TexturesPromise]);
+    let w1ModelsOk = w1Models.length >= WORLD1_MODELS.length;
+    for (const entry of w1Models) {
+      if (!commitModelEntry(entry)) w1ModelsOk = false;
+    }
+    let w1TexturesOk = true;
+    for (const entry of w1Textures) {
+      if (!entry || !commitDecodedTexture(entry.def, entry.img)) w1TexturesOk = false;
+    }
+    setLoadingProgress(92, 'Sculpting clay diorama…');
+    if (w1ModelsOk && w1TexturesOk) {
       loadedBiomes.add(0);
     } else {
       biomeRetryAt.set(0, performance.now() + 5000);
@@ -1368,7 +1501,12 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       let loadedRequestedStage = !deferInitStage;
       if (requestedPack) {
         try {
-          const pack = await decodePackShareCode(requestedPack);
+          const [packMod, authMod] = await Promise.all([
+            import('../level/packCodec'),
+            import('../level/creatorAuth'),
+          ]);
+          verifyCreatorOwnershipFn = authMod.verifyCreatorOwnership as typeof verifyCreatorOwnershipFn;
+          const pack = await packMod.decodePackShareCode(requestedPack);
           if (pack.stages.length > 0) {
             const firstStage = pack.stages[0];
             const ok = await loadCustomLevelIntoWasm(firstStage);
@@ -1393,14 +1531,19 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
           errors.push(`URL ?level= payload exceeds ${MAX_LEVEL_URL_BYTES} bytes`);
         } else {
         let decodedLevel: LevelData | null = null;
+        const [codecMod, authMod] = await Promise.all([
+          import('../level/codec'),
+          import('../level/creatorAuth'),
+        ]);
+        verifyCreatorOwnershipFn = authMod.verifyCreatorOwnership as typeof verifyCreatorOwnershipFn;
         try {
-          decodedLevel = await decodeLevelShareCode(requestedLevel);
+          decodedLevel = await codecMod.decodeLevelShareCode(requestedLevel);
         } catch {
           // Not a share code; try raw JSON below.
         }
         if (!decodedLevel) {
           try {
-            decodedLevel = importLevelFromJson(requestedLevel);
+            decodedLevel = codecMod.importLevelFromJson(requestedLevel);
           } catch {
             // Fall through to raw import attempt error reporting.
           }
@@ -1533,10 +1676,10 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       ? cloneControlBindings(DEFAULT_CONTROL_BINDINGS)
       : loadControlBindings();
     const world1RecordsMap: Map<string, StageRecord> = shotParam ? new Map() : loadRecordMap(WORLD1_RECORDS_KEY);
-    if (!shotParam && !world1RecordsMap.has(CREATORS_PLAYGROUND.id)) {
+    if (!shotParam && !world1RecordsMap.has(LEGACY_SANDBOX_STAGE_ID)) {
       const legacyPb = loadJsonStorage<unknown>(LEGACY_RECORD_KEY, null);
       if (isPlainRecord(legacyPb) && typeof legacyPb.bestTime === 'number' && Number.isFinite(legacyPb.bestTime)) {
-        world1RecordsMap.set(CREATORS_PLAYGROUND.id, { ...(legacyPb as StageRecord), cleared: true });
+        world1RecordsMap.set(LEGACY_SANDBOX_STAGE_ID, { ...(legacyPb as StageRecord), cleared: true });
       }
     }
     const customRecordsMap: Map<string, StageRecord> = shotParam ? new Map() : loadRecordMap(CUSTOM_RECORDS_KEY);
@@ -1836,7 +1979,9 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
     const resolveCustomStudioAccess = () => {
       const seal = activePack?.creatorSeal ?? activeCustomLevel?.creatorSeal;
-      const ownership = verifyCreatorOwnership(seal, activeEditKey);
+      const ownership = verifyCreatorOwnershipFn
+        ? verifyCreatorOwnershipFn(seal, activeEditKey)
+        : { isCreator: !seal, sealed: Boolean(seal) };
       const canEdit = ownership.isCreator;
       const href = buildStudioCarryOverHref({
         packCode: activePackCode,
@@ -1861,7 +2006,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
 
     const syncHudCourseMarkers = (stageId: string) => {
       if (!hudUi) return;
-      const lvl = activeCustomLevel ?? findCampaignStage(stageId);
+      const lvl = activeCustomLevel ?? findCampaignStageLoaded(stageId);
       const wPx = Math.max(1, worldWidthPx(lvl));
       hudUi.configureCourseMarkers({
         checkpoints: (lvl?.checkpoints || []).map((c) => c.x / wPx),
@@ -1905,7 +2050,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
         return;
       }
       const meta = getWorldAndPhaseForStage(stageId);
-      const lvl = findCampaignStage(stageId);
+      const lvl = findCampaignStageLoaded(stageId);
       updateGameRichPresence(meta.phaseCode, meta.name, resolveLevelBiomeId(lvl));
     };
 
@@ -3621,7 +3766,7 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
                 };
                 recMap.set(recKey, nextRec);
                 saveRecordMap(isCustom ? CUSTOM_RECORDS_KEY : WORLD1_RECORDS_KEY, recMap);
-                if (!isCustom && recKey === CREATORS_PLAYGROUND.id) {
+                if (!isCustom && recKey === LEGACY_SANDBOX_STAGE_ID) {
                   saveJsonStorage(LEGACY_RECORD_KEY, nextRec);
                 }
                 syncHudStageMeta(qa.stageId);
@@ -3712,6 +3857,24 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
             qa.ready = true;
             setLoadingProgress(100, 'Ready!');
             hideLoadingScreen();
+            const runDeferredIdle = (fn: () => void, delayMs: number) => {
+              const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }).requestIdleCallback;
+              if (typeof ric === 'function') {
+                ric(fn, { timeout: delayMs });
+              } else {
+                window.setTimeout(fn, delayMs);
+              }
+            };
+            runDeferredIdle(() => {
+              if (!disposed) audio.prewarm();
+            }, 50);
+            if (deferredSwRegister) {
+              const regFn = deferredSwRegister;
+              deferredSwRegister = null;
+              runDeferredIdle(() => {
+                if (!disposed) regFn();
+              }, 1500);
+            }
             opts.onReady?.({
               qa,
               audio,
@@ -3945,23 +4108,24 @@ export async function bootBloodWeb(opts: BootOptions): Promise<void> {
       const swUrl = `${basePath}sw.js`;
       const swScope = basePath;
       const rootRel = (rel: string) => `${basePath}${rel}`;
-      void navigator.serviceWorker
-        .register(swUrl, { scope: swScope })
-        .then(() => navigator.serviceWorker.ready)
-        .then((reg) => {
-          reg.active?.postMessage({
-            type: 'CACHE_URLS',
-            urls: [
-              rootRel(''),
-              rootRel('index.html'),
-              rootRel('editor/'),
-              rootRel('editor/index.html'),
-              rootRel('wasm/mango_web.wasm.gz'),
-              rootRel('data/campaign_stages.json.gz'),
-            ],
-          });
-        })
-        .catch(() => {});
+      deferredSwRegister = () => {
+        void navigator.serviceWorker
+          .register(swUrl, { scope: swScope })
+          .then(() => navigator.serviceWorker.ready)
+          .then((reg) => {
+            reg.active?.postMessage({
+              type: 'CACHE_URLS',
+              urls: [
+                rootRel('index.html'),
+                rootRel('editor/index.html'),
+                rootRel('wasm/mango_web.wasm.gz'),
+                rootRel('data/campaign_stages.json.gz'),
+                rootRel('models/w1_models.pack.gz'),
+              ],
+            });
+          })
+          .catch(() => {});
+      };
     }
 
     rafId = requestAnimationFrame(stepFrame);
