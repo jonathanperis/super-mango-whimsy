@@ -439,11 +439,11 @@ function webPrunePlugin(): Plugin {
       const rawStages = path.join(outRoot, 'data/campaign_stages.json');
       if (fs.existsSync(rawStages)) fs.unlinkSync(rawStages);
 
-      // Remove 13 unreferenced WebP textures (kept in public/textures/ for desktop HD KTX2 baking only).
+      // Remove 12 unreferenced WebP textures (kept in public/textures/ for desktop HD KTX2 baking only).
+      // Keep textures/terracotta_clay_albedo.webp because about/index.html displays it as a PBR swatch.
       const unusedWebTextures = [
         'textures/grass_turf_rough.webp',
         'textures/river_boulders_albedo.webp',
-        'textures/terracotta_clay_albedo.webp',
         'textures/terracotta_clay_normal.webp',
         'textures/organic_earth_rough.webp',
         'textures/felt_wool_normal.webp',
